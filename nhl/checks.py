@@ -8,6 +8,7 @@ from typing import Literal
 
 import pandas as pd
 
+from nhl.settings import season_label
 from nhl.teams import TEAM_CODES
 
 # Known stretches with no games at all (start, end); gaps that overlap these are not errors.
@@ -84,7 +85,18 @@ def one_home_row(df: pd.DataFrame, name: str) -> Check:
     homes = df.groupby("game_id")["is_home"].sum()
     bad = sorted(homes[homes != 1].index)
     if bad:
-        return Check(name, "BLOCK", f"{len(bad)} games do not have exactly one home row, for example game ids {', '.join(map(str, bad[:5]))}.")
+        detail = (f"{len(bad)} games do not have exactly one home row "
+                  f"(both teams marked home: {(homes == 2).sum()}, neither team marked home: {(homes == 0).sum()}).")
+        rows = df[df.game_id.isin(bad)]
+        if "season" in df:
+            per_season = rows.drop_duplicates("game_id").season.value_counts().sort_index()
+            detail += " By season: " + ", ".join(f"{season_label(s)}: {n}" for s, n in per_season.items()) + "."
+        if "team" in df:
+            pairs = rows.groupby("game_id").team.apply("/".join)
+            detail += " Examples: " + ", ".join(f"{g} {pairs[g]}" for g in bad[:5]) + "."
+        else:
+            detail += f" Example game ids: {', '.join(map(str, bad[:5]))}."
+        return Check(name, "BLOCK", detail)
     return Check(name, "PASS", "Every game has exactly one home row.")
 
 

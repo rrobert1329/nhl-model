@@ -103,3 +103,18 @@ def test_one_home_row_per_game():
     assert one_home_row(ok, "home").level == "PASS"
     assert one_home_row(ok.assign(is_home=False), "home").level == "BLOCK"
     assert one_home_row(ok.assign(is_home=True), "home").level == "BLOCK"
+
+
+def test_one_home_row_explains_what_is_wrong():
+    df = pd.DataFrame({
+        "game_id": [1, 1, 2, 2, 3, 3],
+        "season": [2011, 2011, 2011, 2011, 2015, 2015],
+        "team": ["TOR", "MTL", "BOS", "NYR", "DAL", "CHI"],
+        "is_home": [True, True, False, False, True, False],
+    })
+    c = one_home_row(df, "home")
+    assert c.level == "BLOCK"
+    assert "2 games" in c.detail
+    assert "both teams marked home: 1" in c.detail and "neither team marked home: 1" in c.detail
+    assert "2011-12: 2" in c.detail
+    assert "TOR/MTL" in c.detail
