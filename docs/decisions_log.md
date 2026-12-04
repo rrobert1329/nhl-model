@@ -113,3 +113,10 @@ Origin: `docs/superpowers/specs/2026-12-04-nhl-model-design.md`.
   Built in `scripts/update_data.py` and `nhl/checks.py`.
 - Undo: change `opening_window`, `this_season_teams_check` and the other `*_check` helpers in `scripts/update_data.py`,
   and `CHECKS.md`.
+
+**D18. 2026-12-04 - MoneyPuck stays the only shot-quality source; our own play-by-play metrics come later (Ryne).**
+- Options: (a) MoneyPuck only; (b) add a second source now as a backup (Natural Stat Trick, Evolving-Hockey, or our own
+  numbers from NHL play-by-play); (c) MoneyPuck now, our own play-by-play metrics later.
+- Why (c): no backup is needed at this time. Ryne wants to publish our own metrics built from NHL API play-by-play
+  eventually (`NOTES.md` item 11).
+- Undo: change this entry and `NOTES.md` item 11.
