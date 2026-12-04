@@ -73,3 +73,17 @@ Checklist (needs Ryne; a code session cannot do it):
 - Write the test first, watch it fail, then write the code.
 - If a pre-written rule turns out to be impossible to apply, do not quietly change it: write down why, and flag it.
 - When something fails, find which playbook layer failed and fix it there (`playbooks/deepdive/README.md`).
+
+## Agent skills
+
+### Issue tracker
+
+Issues live in this repo's GitHub Issues (via the `gh` CLI). See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five default labels: needs-triage, needs-info, ready-for-agent, ready-for-human, wontfix. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: one `CONTEXT.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
