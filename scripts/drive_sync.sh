@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Copy data between Drive (gdrive:, rooted at the NHL_Data folder) and $NHL_DATA_DIR.
+# Usage: drive_sync.sh pull | push. Only "rclone copy" is used, so nothing is ever deleted on Drive or here.
+set -euo pipefail
+: "${NHL_DATA_DIR:?NHL_DATA_DIR must be set}"
+D="$NHL_DATA_DIR"
+
+# Pull one Drive folder; a folder that does not exist yet (first run) is fine, any other error is not.
+pull() { # <folder> <rclone filter args...>
+  local dir="$1"; shift
+  rc=0; rclone copy "gdrive:$dir" "$D/$dir" "$@" || rc=$?
+  if [ "$rc" -ne 0 ] && [ "$rc" -ne 3 ]; then exit "$rc"; fi # 3 = directory not found
+}
+# Push a local folder, skipping it if the run did not create it.
+push() { # <folder> <rclone filter args...>
+  local dir="$1"; shift
+  if [ -d "$D/$dir" ]; then rclone copy "$D/$dir" "gdrive:$dir" "$@"; fi
+}
+
+case "${1:-}" in
+  pull)
+    pull raw --include sizes.json --include "goalies_*.zip"
+    pull work --include results.parquet
+    ;;
+  push)
+    push work
+    push reports
+    push raw/nhl_api
+    push raw --exclude "incoming/**" --include sizes.json --include "goalies_*.zip" # never all_teams.csv or incoming/
+    ;;
+  *) echo "usage: drive_sync.sh pull|push" >&2; exit 2 ;;
+esac

@@ -31,6 +31,31 @@ Claude's memory, **the playbook (`playbooks/deepdive/`) wins**.
   another route around it.
 - Data folder: `NHL_DATA_DIR` (default `<repo>/data`). Never commit it.
 
+## Setup: scheduled jobs and Drive (hand-off checklist for Ryne, still open)
+
+Two GitHub workflows live in `.github/workflows/`:
+
+- **daily-data**: every morning it copies saved data from Drive, runs `scripts/update_data.py` (download, check, save,
+  write the report), then copies the results and the report back to Drive. The copy back always runs, so a BLOCKED
+  report still reaches Drive; the job then shows red. Time: 4:27 a.m. Central in winter, 5:27 a.m. during daylight time
+  (it is fixed at 10:27 UTC).
+- **playbook-sync**: when a change to `playbooks/deepdive/` lands on `main`, it copies the playbook to Drive
+  `NHL_Data/playbook/` with a `VERSION.txt` saying which commit it is.
+
+Both use rclone with a Drive remote named `gdrive:`. Six repo secrets are needed (Settings > Secrets and variables >
+Actions; same values as `cbb-model`'s, except the folder id): `RCLONE_CONFIG_GDRIVE_TYPE`,
+`RCLONE_CONFIG_GDRIVE_SCOPE`, `RCLONE_CONFIG_GDRIVE_TOKEN`, `RCLONE_CONFIG_GDRIVE_CLIENT_ID`,
+`RCLONE_CONFIG_GDRIVE_CLIENT_SECRET`, and `RCLONE_CONFIG_GDRIVE_ROOT_FOLDER_ID` (the id of the new `NHL_Data` folder).
+
+Checklist (needs Ryne; a code session cannot do it):
+1. Create the Drive folder `NHL_Data`.
+2. Add the six secrets above to the repo.
+3. Merge the branch to `main` when Ryne agrees.
+4. Run it by hand the first time: Actions > daily-data > Run workflow, with **backfill** ticked.
+5. Open `NHL_Data/reports/data_<date>.md` on Drive. Expect no BLOCK, team games from 2008 to yesterday, 32 teams this
+   season. If the real data looked different from the test fixtures, fix the ingest code with trimmed real fixtures
+   and log it in `playbooks/deepdive/NOTES.md`.
+
 ## Where things live
 
 | What | Where |

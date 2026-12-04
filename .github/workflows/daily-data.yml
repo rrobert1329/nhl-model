@@ -1,0 +1,42 @@
+# Every morning: pull yesterday's state from Drive, download and check the day's NHL data, push results back to Drive.
+# The push step always runs, so a BLOCKED report still reaches Drive; the job itself still ends red on a BLOCK.
+# 10:27 UTC = 4:27 a.m. Central in winter, 5:27 a.m. during daylight time.
+name: daily-data
+on:
+  schedule:
+    - cron: "27 10 * * *"
+  workflow_dispatch:
+    inputs:
+      backfill:
+        description: "Also download all past goalie seasons (tick this the first time)"
+        type: boolean
+        default: false
+concurrency: {group: nhl-data, cancel-in-progress: false}
+jobs:
+  daily:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      NHL_DATA_DIR: ${{ github.workspace }}/data
+      RCLONE_CONFIG_GDRIVE_TYPE: ${{ secrets.RCLONE_CONFIG_GDRIVE_TYPE }}
+      RCLONE_CONFIG_GDRIVE_SCOPE: ${{ secrets.RCLONE_CONFIG_GDRIVE_SCOPE }}
+      RCLONE_CONFIG_GDRIVE_ROOT_FOLDER_ID: ${{ secrets.RCLONE_CONFIG_GDRIVE_ROOT_FOLDER_ID }}
+      RCLONE_CONFIG_GDRIVE_TOKEN: ${{ secrets.RCLONE_CONFIG_GDRIVE_TOKEN }}
+      RCLONE_CONFIG_GDRIVE_CLIENT_ID: ${{ secrets.RCLONE_CONFIG_GDRIVE_CLIENT_ID }}
+      RCLONE_CONFIG_GDRIVE_CLIENT_SECRET: ${{ secrets.RCLONE_CONFIG_GDRIVE_CLIENT_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12", cache: pip}
+      - run: pip install -r requirements.txt
+      - name: Install rclone
+        run: |
+          T=$(mktemp -d); curl -sSfL -o "$T/r.zip" https://github.com/rclone/rclone/releases/download/v1.68.2/rclone-v1.68.2-linux-amd64.zip
+          unzip -q "$T/r.zip" -d "$T" && sudo install -m 755 "$T"/rclone-*/rclone /usr/local/bin/rclone
+      - name: Pull saved data from Drive
+        run: scripts/drive_sync.sh pull
+      - name: Download and check the day's data
+        run: python scripts/update_data.py ${{ inputs.backfill && '--backfill' || '' }}
+      - name: Push results and reports to Drive
+        if: always()
+        run: scripts/drive_sync.sh push

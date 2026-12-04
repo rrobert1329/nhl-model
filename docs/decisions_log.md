@@ -85,3 +85,19 @@ Origin: `docs/superpowers/specs/2026-12-04-nhl-model-design.md`.
   `playbook/`), the daily times (~4:30 AM data pull, ~5:30 AM goalies and odds, ~6:00 AM card, Central time) and the
   playbook copy to Drive `NHL_Data/playbook/` by a GitHub Action are also Claude's call.
 - Undo: change the folder or times in `CLAUDE.md` and `PROCESS.md`.
+
+**D15. 2026-12-04 - Date-gap rules for the data check (Claude's call, not yet confirmed by Ryne).**
+- Options: one fixed gap limit; a limit with named exceptions.
+- Why: a gap of more than 10 days between league game dates BLOCKs, because games are probably missing. Exceptions, so
+  real breaks do not stop the run: a gap that starts Apr 15 - Oct 15 and ends by Oct 20 (summer); a Feb 1 - Mar 1 gap of
+  21 days or less (Olympic / 4 Nations break); and three known pauses, 2020-03-12 to 2020-08-01 (COVID), 2012-06-12 to
+  2013-01-19 (lockout) and 2020-09-28 to 2021-01-13 (delayed 2020-21 start). Built in `nhl/checks.py`.
+- Undo: change `_gap_is_normal` and `KNOWN_PAUSES` in `nhl/checks.py`, and `CHECKS.md`.
+
+**D16. 2026-12-04 - Downloads are staged and only replace the old files after every check passes (Claude's call, not yet confirmed by Ryne).**
+- Options: overwrite files as they download; stage first.
+- Why: a cut-short download must never destroy the last good copy. Downloads land in `raw/incoming`; they replace the
+  old files only if every check passes. Any error counts as a BLOCK and nothing is replaced. On opening day (no games
+  yet this season) the "team has no games" and "all 32 teams present" checks become WARN instead of BLOCK. Built in
+  `scripts/update_data.py`.
+- Undo: change `check_and_load` / `promote` in `scripts/update_data.py`.

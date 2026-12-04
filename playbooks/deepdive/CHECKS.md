@@ -14,6 +14,16 @@ confirmed by Ryne (D9); it mirrors `cbb-model`.
 | A file is shorter than its last good size | built in phase 1 |
 | Games on today's schedule with no rating | phase 2 |
 
+### How the date-gap check decides
+
+The check looks at every date that has a game. A gap of more than 10 days between two game dates is a BLOCK, except:
+
+- A summer gap: it starts between Apr 15 and Oct 15 and the next game is on or before Oct 20.
+- The mid-season international break (Olympics / 4 Nations): it starts on or after Feb 1, ends by Mar 1, and is 21
+  days or shorter.
+- Three known pauses: 2020-03-12 to 2020-08-01 (COVID), 2012-06-12 to 2013-01-19 (lockout), 2020-09-28 to 2021-01-13
+  (delayed 2020-21 start).
+
 ## Warn (card runs, flagged)
 
 | Check | Built |

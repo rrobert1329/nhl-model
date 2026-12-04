@@ -14,6 +14,9 @@ Layers: **Process**, **Toolbox**, **Proof**, **Model** (fixed in a version branc
 7. **Goalie-projection source:** not chosen yet (a lineup site or the NHL API game preview; decide in phase 4).
 8. **Empty-net timing and rates:** fit from MoneyPuck shot/event data or published rates; must be validated.
 9. **Historical-odds backtest:** only when Odds API credits allow.
+10. **Phase 1 hand-off (open, needs Ryne):** create Drive folder `NHL_Data`; add the six rclone secrets (setup section of
+    `CLAUDE.md`); merge the branch; run Actions > daily-data > Run workflow with backfill ticked; read
+    `NHL_Data/reports/data_<date>.md` (expect no BLOCK, 2008 to yesterday, 32 teams). Log any real-data surprises here.
 
 ## Lessons
 
