@@ -1,0 +1,70 @@
+{
+ "currentDate": "2026-12-03",
+ "games": [
+  {
+   "id": 2026020448,
+   "gameDate": "2026-12-03",
+   "gameState": "OFF",
+   "gameType": 2,
+   "homeTeam": {
+    "abbrev": "TOR",
+    "score": 1
+   },
+   "awayTeam": {
+    "abbrev": "FLA",
+    "score": 2
+   },
+   "gameOutcome": {
+    "lastPeriodType": "REG"
+   }
+  },
+  {
+   "id": 2026020449,
+   "gameDate": "2026-12-03",
+   "gameState": "FINAL",
+   "gameType": 2,
+   "homeTeam": {
+    "abbrev": "EDM",
+    "score": 4
+   },
+   "awayTeam": {
+    "abbrev": "CGY",
+    "score": 3
+   },
+   "gameOutcome": {
+    "lastPeriodType": "SO"
+   }
+  },
+  {
+   "id": 2026020450,
+   "gameDate": "2026-12-03",
+   "gameState": "OFF",
+   "gameType": 2,
+   "homeTeam": {
+    "abbrev": "NYR",
+    "score": 2
+   },
+   "awayTeam": {
+    "abbrev": "PHI",
+    "score": 1
+   },
+   "gameOutcome": {
+    "lastPeriodType": "OT"
+   }
+  },
+  {
+   "id": 2026020451,
+   "gameDate": "2026-12-03",
+   "gameState": "LIVE",
+   "gameType": 2,
+   "homeTeam": {
+    "abbrev": "DAL",
+    "score": 1
+   },
+   "awayTeam": {
+    "abbrev": "COL",
+    "score": 0
+   }
+  }
+ ]
+}
