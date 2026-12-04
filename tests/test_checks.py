@@ -1,6 +1,6 @@
 import pandas as pd
 
-from nhl.checks import Check, min_rows, no_date_gaps, not_shrunk, summarize, teams_present, two_rows_per_game
+from nhl.checks import Check, min_rows, no_date_gaps, not_shrunk, one_home_row, summarize, teams_present, two_rows_per_game
 from nhl.teams import TEAM_CODES
 
 
@@ -13,7 +13,8 @@ def test_not_shrunk_blocks_truncated(tmp_path):
     p.write_bytes(b"x" * 900)
     assert not_shrunk(p, 1000, "teams").level == "BLOCK"
     assert not_shrunk(p, 910, "teams").level == "PASS"
-    assert not_shrunk(p, None, "teams").level == "PASS"  # first run: nothing to compare
+    first = not_shrunk(p, None, "teams")  # first run: nothing to compare against
+    assert first.level == "WARN" and "no earlier size" in first.detail
 
 
 def test_not_shrunk_blocks_missing_file(tmp_path):
@@ -95,3 +96,10 @@ def test_2012_lockout_passes():
 
 def test_2020_bubble_to_2021_passes():
     assert no_date_gaps(_dates(("2020-09-20", "2020-09-28"), ("2021-01-13", "2021-01-20")), "g").level == "PASS"
+
+
+def test_one_home_row_per_game():
+    ok = pd.DataFrame({"game_id": [1, 1, 2, 2], "is_home": [True, False, False, True]})
+    assert one_home_row(ok, "home").level == "PASS"
+    assert one_home_row(ok.assign(is_home=False), "home").level == "BLOCK"
+    assert one_home_row(ok.assign(is_home=True), "home").level == "BLOCK"

@@ -6,6 +6,7 @@ from datetime import date, timedelta
 
 import pandas as pd
 import pytest
+import requests
 
 from nhl import settings
 from nhl.teams import TEAM_CODES
@@ -15,16 +16,22 @@ DAY = date(2026, 12, 4)
 CODES = sorted(TEAM_CODES)
 
 
-def make_games(season, first_day, last_day, skip_team=None):
-    """One game per pair of teams per day, every day, so there are no gaps and 2 rows per game."""
+def make_games(season, first_day, last_day, skip_team=None, per_day=16):
+    """Up to per_day games every day (16 = every team plays), so there are no gaps and 2 rows per game."""
     rows, n, d = [], 1, first_day
     while d <= last_day:
         order = CODES[n % 32:] + CODES[:n % 32]
-        for h, a in zip(order[0::2], order[1::2]):
+        for h, a in list(zip(order[0::2], order[1::2]))[:per_day]:
             if skip_team not in (h, a):
                 rows.append((season * 1000000 + 20000 + n * 100 + len(rows) % 100, d, h, a))
         n, d = n + 1, d + timedelta(days=1)
     return rows
+
+
+def history(last_season, skip=()):
+    """Short fake seasons 2008..last_season (4 games a day, Oct 8 - Apr 15) so the "every past season is present" check passes."""
+    return [g for s in range(2008, last_season + 1) if s not in skip
+            for g in make_games(s, date(s, 10, 8), date(s + 1, 4, 15), per_day=4)]
 
 
 def team_csv(games):
@@ -59,25 +66,28 @@ def schedule_json(day, pairs):
 
 
 class Reply:
-    def __init__(self, body, ctype):
+    def __init__(self, body, ctype, status=200):
         self.body, self.headers = body, {"Content-Length": str(len(body)) if isinstance(body, bytes) else None}
-        self.ctype = ctype
+        self.ctype, self.status_code = ctype, status
 
     def __enter__(self): return self
     def __exit__(self, *a): return False
-    def raise_for_status(self): pass
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise requests.HTTPError(f"HTTP {self.status_code}", response=self)
+
     def iter_content(self, n): yield self.body
     def json(self): return self.body
 
 
-def fake_get(games, today_pairs, day=DAY, extra_final=(), fail_on=None):
+def fake_get(games, today_pairs, day=DAY, extra_final=(), fail_on=None, goalie_games=None, goalie_status=200):
     def get(url, **kw):
         if fail_on and fail_on in url:
             raise ConnectionError("network down")
         if url == settings.MP_TEAM_GAMES_URL:
             return Reply(team_csv(games), "csv")
         if "/goalies/" in url:
-            return Reply(goalie_zip(games), "zip")
+            return Reply(goalie_zip(games if goalie_games is None else goalie_games), "zip", goalie_status)
         if "/score/" in url:
             return Reply(score_json(games, day - timedelta(days=1), extra_final), "json")
         if "/schedule/" in url:
@@ -95,7 +105,7 @@ def dirs(tmp_path, monkeypatch):
 
 @pytest.fixture
 def season_games():
-    return make_games(2026, date(2026, 10, 8), DAY - timedelta(days=1))
+    return history(2025) + make_games(2026, date(2026, 10, 8), DAY - timedelta(days=1))
 
 
 def files(root):
@@ -137,9 +147,9 @@ def test_moneypuck_lag_is_warning(dirs, season_games):
 
 
 def test_team_without_games_blocks(dirs):
-    games = make_games(2026, date(2026, 10, 8), DAY - timedelta(days=1), skip_team="SEA")
+    games = history(2025) + make_games(2026, date(2026, 10, 8), DAY - timedelta(days=1), skip_team="SEA")
     assert update_data.run(DAY, get=fake_get(games, [("SEA", "BOS")])) == 1
-    assert "have no games this season" in report()
+    assert "These teams are missing: SEA" in report()
     assert not settings.WORK_DIR.exists()
 
 
@@ -154,6 +164,84 @@ def test_exception_during_download_blocks_and_changes_nothing(dirs, season_games
 
 def test_opening_day_is_a_warning(dirs):
     day = date(2026, 10, 7)
-    last_season = make_games(2025, date(2025, 10, 8), date(2026, 4, 15))
-    assert update_data.run(day, get=fake_get(last_season, [("TOR", "BOS")], day=day)) == 0
+    assert update_data.run(day, get=fake_get(history(2025), [("TOR", "BOS")], day=day)) == 0
     assert "WARN" in report(day)
+
+
+def stored(dirs):
+    """Everything on disk except the report, which every run rewrites."""
+    out = files(dirs)
+    out.pop(f"reports/data_{DAY}.md", None)
+    return out
+
+
+def test_december_run_missing_the_whole_current_season_blocks(dirs):
+    assert update_data.run(DAY, get=fake_get(history(2025), [("TOR", "BOS")])) == 1
+    assert "All 32 teams present" in report() and "BLOCK" in report()
+    assert not settings.WORK_DIR.exists()
+
+
+def test_wrong_season_label_blocks(dirs, season_games, monkeypatch):
+    real = update_data.load_team_games
+    monkeypatch.setattr(update_data, "load_team_games", lambda p: real(p).assign(season=lambda d: d.season + 1))
+    assert update_data.run(DAY, get=fake_get(season_games, [("TOR", "BOS")])) == 1
+    assert "Season labels match game dates" in report() and not settings.WORK_DIR.exists()
+
+
+def test_missing_old_season_blocks_and_names_it(dirs):
+    games = history(2025, skip=[2015]) + make_games(2026, date(2026, 10, 8), DAY - timedelta(days=1))
+    assert update_data.run(DAY, get=fake_get(games, [("TOR", "BOS")])) == 1
+    assert "2015-16" in report() and not settings.WORK_DIR.exists()
+
+
+def test_goalie_history_missing_a_season_blocks_and_names_it(dirs, season_games):
+    goalies = [g for g in season_games if g[1].year != 2011 and not (g[1].year == 2010 and g[1].month > 8)]  # drops season 2010-11
+    assert update_data.run(DAY, get=fake_get(season_games, [("TOR", "BOS")], goalie_games=goalies)) == 1
+    assert "2010-11" in report() and not settings.WORK_DIR.exists()
+
+
+def test_every_game_needs_exactly_one_home_row(dirs, season_games, monkeypatch):
+    real = update_data.load_team_games
+    monkeypatch.setattr(update_data, "load_team_games", lambda p: real(p).assign(is_home=False))  # like "HOME" being renamed
+    assert update_data.run(DAY, get=fake_get(season_games, [("TOR", "BOS")])) == 1
+    assert "exactly one home row" in report()
+
+
+def test_first_days_of_season_missing_team_is_only_a_warning(dirs):
+    day = date(2026, 10, 9)
+    games = history(2025) + make_games(2026, date(2026, 10, 8), date(2026, 10, 8), skip_team="SEA")
+    assert update_data.run(day, get=fake_get(games, [("TOR", "BOS")], day=day)) == 0
+    assert "WARN" in report(day) and "These teams are missing" in report(day)
+
+
+def test_goalie_zip_not_published_yet_before_oct_20_is_a_warning(dirs):
+    day = date(2026, 9, 20)
+    settings.RAW_DIR.mkdir(parents=True)
+    (settings.RAW_DIR / "goalies_2008_to_2025.zip").write_bytes(goalie_zip(history(2025)))
+    assert update_data.run(day, get=fake_get(history(2025), [], day=day, goalie_status=404)) == 0
+    assert "WARN" in report(day) and "goalies_2026.zip" in report(day)
+
+
+def test_goalie_zip_404_after_oct_20_blocks(dirs, season_games):
+    assert update_data.run(DAY, get=fake_get(season_games, [], goalie_status=404)) == 1
+
+
+def test_failure_while_saving_is_reported_as_possibly_partial(dirs, season_games, monkeypatch):
+    real = pd.DataFrame.to_parquet
+    def flaky(self, path, *a, **kw):
+        if "goalie_games" in str(path):
+            raise OSError("disk full")
+        return real(self, path, *a, **kw)
+    monkeypatch.setattr(pd.DataFrame, "to_parquet", flaky)
+    assert update_data.run(DAY, get=fake_get(season_games, [("TOR", "BOS")])) == 1
+    assert "BLOCKED while saving: some files may be partly updated" in report()
+    assert not (settings.RAW_DIR / "sizes.json").exists()  # written last, so a failed save never records new sizes
+
+
+def test_second_run_with_shorter_team_file_blocks_and_keeps_files(dirs, season_games):
+    assert update_data.run(DAY, get=fake_get(season_games, [("TOR", "BOS")])) == 0
+    before = stored(dirs)
+    shorter = [g for g in season_games if g[1] < DAY - timedelta(days=30)]
+    assert update_data.run(DAY, get=fake_get(shorter, [("TOR", "BOS")])) == 1
+    assert "all_teams.csv not shrunk" in report() and "BLOCK" in report()
+    assert stored(dirs) == before

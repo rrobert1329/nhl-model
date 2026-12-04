@@ -26,7 +26,7 @@ case "${1:-}" in
     push work
     push reports
     push raw/nhl_api
-    push raw --exclude "incoming/**" --include sizes.json --include "goalies_*.zip" # never all_teams.csv or incoming/
+    push raw --include sizes.json --include "goalies_*.zip" # only these two kinds of file: never all_teams.csv or incoming/
     ;;
   *) echo "usage: drive_sync.sh pull|push" >&2; exit 2 ;;
 esac

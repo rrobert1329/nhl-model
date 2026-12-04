@@ -62,7 +62,9 @@ def not_shrunk(path: Path, last_good_bytes: int | None, name: str, tolerance: fl
     if not path.exists():
         return Check(name, "BLOCK", f"The file {path} is missing.")
     size = path.stat().st_size
-    if last_good_bytes is not None and size < last_good_bytes * tolerance:
+    if last_good_bytes is None:
+        return Check(name, "WARN", f"The file is {size} bytes and there is no earlier size to compare against (first run?).")
+    if size < last_good_bytes * tolerance:
         return Check(name, "BLOCK", f"The file is {size} bytes, smaller than the last good copy ({last_good_bytes} bytes), so the download may be cut short.")
     return Check(name, "PASS", f"The file is {size} bytes, not smaller than the last good copy.")
 
@@ -75,6 +77,15 @@ def two_rows_per_game(df: pd.DataFrame, name: str) -> Check:
     if bad:
         return Check(name, "BLOCK", f"{len(bad)} games do not have exactly two rows (one per team), for example game ids {', '.join(map(str, bad[:5]))}.")
     return Check(name, "PASS", "Every game has exactly two rows, one per team.")
+
+
+def one_home_row(df: pd.DataFrame, name: str) -> Check:
+    """Each game must have exactly one home row; catches MoneyPuck changing its HOME/AWAY labels."""
+    homes = df.groupby("game_id")["is_home"].sum()
+    bad = sorted(homes[homes != 1].index)
+    if bad:
+        return Check(name, "BLOCK", f"{len(bad)} games do not have exactly one home row, for example game ids {', '.join(map(str, bad[:5]))}.")
+    return Check(name, "PASS", "Every game has exactly one home row.")
 
 
 def summarize(checks: list[Check]) -> tuple[bool, str]:

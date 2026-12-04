@@ -97,7 +97,19 @@ Origin: `docs/superpowers/specs/2026-12-04-nhl-model-design.md`.
 **D16. 2026-12-04 - Downloads are staged and only replace the old files after every check passes (Claude's call, not yet confirmed by Ryne).**
 - Options: overwrite files as they download; stage first.
 - Why: a cut-short download must never destroy the last good copy. Downloads land in `raw/incoming`; they replace the
-  old files only if every check passes. Any error counts as a BLOCK and nothing is replaced. On opening day (no games
-  yet this season) the "team has no games" and "all 32 teams present" checks become WARN instead of BLOCK. Built in
-  `scripts/update_data.py`.
+  old files only if every check passes. Any error counts as a BLOCK and nothing is replaced. The clean tables are
+  written first and `sizes.json` last; if saving fails part-way, the report says "BLOCKED while saving: some files may
+  be partly updated". Built in `scripts/update_data.py`.
 - Undo: change `check_and_load` / `promote` in `scripts/update_data.py`.
+
+**D17. 2026-12-04 - Opening-of-season exceptions go by the calendar, not by what the data looks like (Claude's call, not yet confirmed by Ryne).**
+- Options: treat "no games this season in the file" as opening day; use the date.
+- Why: judging by the data lets a December file that lost the whole current season pass. So: an empty current season is
+  only a WARN before Oct 20 of that season; from Oct 20 it BLOCKs. A missing team is only a WARN for the first 14 days
+  after the season's first game in the data. Also BLOCK if: a row's season label does not match its game date; any
+  season from 2008-09 up to last season has no games; the goalie history lacks any season the team games have; a game
+  does not have exactly one home row. Before Oct 20, a 404 on the new season's goalie zip is a WARN (MoneyPuck has not
+  published it yet); any other download error BLOCKs. A first run with no earlier file size is a WARN, not a PASS.
+  Built in `scripts/update_data.py` and `nhl/checks.py`.
+- Undo: change `opening_window`, `this_season_teams_check` and the other `*_check` helpers in `scripts/update_data.py`,
+  and `CHECKS.md`.

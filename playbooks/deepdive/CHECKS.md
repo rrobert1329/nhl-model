@@ -12,6 +12,10 @@ confirmed by Ryne (D9); it mirrors `cbb-model`.
 | A date gap in the data | built in phase 1 |
 | A team is missing | built in phase 1 |
 | A file is shorter than its last good size | built in phase 1 |
+| A season label does not match its game date | built in phase 1 |
+| A season from 2008-09 to last season has no games | built in phase 1 |
+| The goalie history lacks a season the team games have | built in phase 1 |
+| A game does not have exactly one home row | built in phase 1 |
 | Games on today's schedule with no rating | phase 2 |
 
 ### How the date-gap check decides
@@ -24,6 +28,14 @@ The check looks at every date that has a game. A gap of more than 10 days betwee
 - Three known pauses: 2020-03-12 to 2020-08-01 (COVID), 2012-06-12 to 2013-01-19 (lockout), 2020-09-28 to 2021-01-13
   (delayed 2020-21 start).
 
+### How the start-of-season rules decide
+
+By the calendar, never by what the data looks like:
+
+- The current season has no games in the file: WARN before Oct 20 of that season, BLOCK from Oct 20 on.
+- "All 32 teams present" fails: BLOCK, but only a WARN while today is within 14 days after the season's first game in the data.
+- The new season's goalie zip returns HTTP 404: WARN before Oct 20 (MoneyPuck has not published it yet), BLOCK after. Any other download error BLOCKs.
+
 ## Warn (card runs, flagged)
 
 | Check | Built |
@@ -31,6 +43,9 @@ The check looks at every date that has a game. A gap of more than 10 days betwee
 | Starting goalie unknown | phase 4 |
 | Odds snapshot missing a book | phase 5 |
 | MoneyPuck update is stale | built in phase 1 |
+| A file has no earlier size to compare against (first run) | built in phase 1 |
+| Season has no games yet, before Oct 20 | built in phase 1 |
+| New season's goalie zip not published yet, before Oct 20 | built in phase 1 |
 
 ## Adding a check
 
