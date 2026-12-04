@@ -245,3 +245,58 @@ def test_second_run_with_shorter_team_file_blocks_and_keeps_files(dirs, season_g
     assert update_data.run(DAY, get=fake_get(shorter, [("TOR", "BOS")])) == 1
     assert "all_teams.csv not shrunk" in report() and "BLOCK" in report()
     assert stored(dirs) == before
+
+
+def history_get(games, calls, **kw):
+    """fake_get that also answers /score/<any date> from the fake league, recording which dates were asked for."""
+    base = fake_get(games, [("TOR", "BOS")], **kw)
+    def get(url, **k):
+        if "/score/" in url and not url.endswith(str(DAY - timedelta(days=1))):
+            d = date.fromisoformat(url.rsplit("/", 1)[1])
+            calls.append(d)
+            return Reply(score_json(games, d), "json")
+        return base(url, **k)
+    return get
+
+
+def drop_home_flag(team, n, monkeypatch):
+    """Make MoneyPuck mark `team`'s first n home games as not-home (like the Phoenix rows in 2011-14)."""
+    real = update_data.load_team_games
+    def load(p):
+        df = real(p)
+        hit = df[(df.team == team) & df.is_home].game_id.head(n)
+        return df.assign(is_home=df.is_home & ~df.game_id.isin(hit))
+    monkeypatch.setattr(update_data, "load_team_games", load)
+
+
+def test_missing_home_flags_are_repaired_from_nhl_schedule(dirs, season_games, monkeypatch):
+    drop_home_flag("UTA", 3, monkeypatch)
+    calls = []
+    assert update_data.run(DAY, get=history_get(season_games, calls)) == 0
+    tg = pd.read_parquet(settings.WORK_DIR / "team_games.parquet")
+    assert (tg.groupby("game_id").is_home.sum() == 1).all()
+    assert "repaired from the NHL schedule for 3 games" in report()
+    assert len(json.loads((settings.RAW_DIR / "home_fixes.json").read_text())) == 3
+    # Second run uses the saved fixes: no more history lookups.
+    calls.clear()
+    assert update_data.run(DAY, get=history_get(season_games, calls)) == 0
+    assert calls == []
+
+
+def test_home_flag_the_nhl_schedule_cannot_confirm_still_blocks(dirs, season_games, monkeypatch):
+    drop_home_flag("UTA", 2, monkeypatch)
+    calls = []
+    get = history_get([], calls)  # the NHL "knows" no historical games
+    base = fake_get(season_games, [("TOR", "BOS")])
+    def mixed(url, **k):
+        return get(url, **k) if "/score/" in url and not url.endswith(str(DAY - timedelta(days=1))) else base(url, **k)
+    assert update_data.run(DAY, get=mixed) == 1
+    assert "exactly one home row" in report()
+
+
+def test_too_many_missing_home_flags_is_not_repaired(dirs, season_games, monkeypatch):
+    real = update_data.load_team_games
+    monkeypatch.setattr(update_data, "load_team_games", lambda p: real(p).assign(is_home=False))
+    calls = []
+    assert update_data.run(DAY, get=history_get(season_games, calls)) == 1
+    assert calls == []  # a format change, not a quirk: no thousands of lookups

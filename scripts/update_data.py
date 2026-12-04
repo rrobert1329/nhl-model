@@ -24,6 +24,8 @@ from nhl.ingest.nhl_api import fetch_json, parse_schedule, parse_scores  # noqa:
 TEAM_FILE = "all_teams.csv"
 FIRST_SEASON = 2008  # the first season in MoneyPuck's files
 MIN_ROWS_PER_SEASON = 1400  # 700 games x 2 rows; the shortest completed season (2012-13) had 720 games
+HOME_FIXES = "home_fixes.json"  # game id -> home team, looked up once from the NHL schedule (D19)
+MAX_HOME_REPAIRS = 300  # 115 were needed (Phoenix home games 2011-14); far more means MoneyPuck changed its format
 
 
 def goalie_file(season) -> str:
@@ -45,6 +47,23 @@ def read_json(path: Path) -> dict:
 def opening_window(day: date) -> bool:
     """True before Oct 20 of the day's season, when having no games yet this season is normal."""
     return day < date(settings.season_of(day), 10, 20)
+
+
+def repair_home_flags(team_games: pd.DataFrame, fixes: dict, get) -> tuple[pd.DataFrame, dict, int]:
+    """Where MoneyPuck does not mark exactly one home team, take the home team from the NHL schedule (D19).
+    Lookups are saved in `fixes` so each game is asked about once. Returns (team games, fixes, games repaired)."""
+    homes = team_games.groupby("game_id").is_home.sum()
+    bad = homes.index[homes != 1]
+    if len(bad) == 0 or len(bad) > MAX_HOME_REPAIRS:
+        return team_games, fixes, 0  # nothing to do, or too many: leave it for the one-home-row check to BLOCK
+    todo = team_games[team_games.game_id.isin(bad) & ~team_games.game_id.isin(list(fixes))]
+    for d in sorted(todo.game_date.unique()):
+        scores = parse_scores(fetch_json(f"/score/{d}", get=get))
+        fixes |= {int(g): h for g, h in zip(scores.game_id, scores.home) if g in set(todo.game_id)}
+    known = team_games.game_id.isin(bad) & team_games.game_id.isin(list(fixes))
+    team_games = team_games.copy()
+    team_games.loc[known, "is_home"] = team_games.loc[known, "team"] == team_games.loc[known, "game_id"].map(fixes)
+    return team_games, fixes, team_games.loc[known, "game_id"].nunique()
 
 
 def season_label_check(team_games: pd.DataFrame) -> Check:
@@ -124,6 +143,10 @@ def check_and_load(day: date, backfill: bool, get, checks: list[Check]) -> dict:
     checks += [not_shrunk(p, sizes.get(name), f"{name} not shrunk") for name, p in staged.items()]
 
     team_games = load_team_games(staged[TEAM_FILE])
+    fixes = {int(g): h for g, h in read_json(settings.RAW_DIR / HOME_FIXES).items()}
+    team_games, fixes, repaired = repair_home_flags(team_games, fixes, get)
+    if repaired:
+        checks.append(Check("Home/away repaired", "WARN", f"Home/away was repaired from the NHL schedule for {repaired} games where MoneyPuck did not mark exactly one home team (D19)."))
     # Goalie history = every goalie zip we already have, with today's fresh downloads replacing same-named ones.
     zips = {p.name: p for p in settings.RAW_DIR.glob("goalies_*.zip")} | {n: p for n, p in staged.items() if n != TEAM_FILE}
     goalie_games = pd.concat([load_goalie_games(p) for _, p in sorted(zips.items())], ignore_index=True)
@@ -137,7 +160,7 @@ def check_and_load(day: date, backfill: bool, get, checks: list[Check]) -> dict:
     schedule = schedule[schedule.game_date == day].reset_index(drop=True)
     checks += api_checks(team_games, scores)
 
-    return dict(staged=staged, sizes=sizes, api_json=api_json, team_games=team_games, goalie_games=goalie_games, scores=scores, schedule=schedule)
+    return dict(staged=staged, sizes=sizes, fixes=fixes, api_json=api_json, team_games=team_games, goalie_games=goalie_games, scores=scores, schedule=schedule)
 
 
 def promote(loaded: dict) -> pd.DataFrame:
@@ -152,6 +175,7 @@ def promote(loaded: dict) -> pd.DataFrame:
     (settings.RAW_DIR / "nhl_api").mkdir(exist_ok=True)
     for name, js in loaded["api_json"].items():
         (settings.RAW_DIR / "nhl_api" / name).write_text(json.dumps(js))
+    (settings.RAW_DIR / HOME_FIXES).write_text(json.dumps({str(g): h for g, h in loaded["fixes"].items()}, indent=1))
     for name, path in loaded["staged"].items():
         path.replace(settings.RAW_DIR / name)
         loaded["sizes"][name] = (settings.RAW_DIR / name).stat().st_size

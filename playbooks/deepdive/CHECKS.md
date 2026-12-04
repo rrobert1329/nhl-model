@@ -15,7 +15,7 @@ confirmed by Ryne (D9); it mirrors `cbb-model`.
 | A season label does not match its game date | built in phase 1 |
 | A season from 2008-09 to last season has no games | built in phase 1 |
 | The goalie history lacks a season the team games have | built in phase 1 |
-| A game does not have exactly one home row | built in phase 1 |
+| A game does not have exactly one home row (after the D19 repair: up to 300 such games are fixed from the NHL schedule and reported as a WARN; any game the NHL schedule cannot confirm, or more than 300, still BLOCKs) | built in phase 1 |
 | Games on today's schedule with no rating | phase 2 |
 
 ### How the date-gap check decides

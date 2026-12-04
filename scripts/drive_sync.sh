@@ -19,14 +19,14 @@ push() { # <folder> <rclone filter args...>
 
 case "${1:-}" in
   pull)
-    pull raw --include sizes.json --include "goalies_*.zip"
+    pull raw --include sizes.json --include home_fixes.json --include "goalies_*.zip"
     pull work --include results.parquet
     ;;
   push)
     push work
     push reports
     push raw/nhl_api
-    push raw --include sizes.json --include "goalies_*.zip" # only these two kinds of file: never all_teams.csv or incoming/
+    push raw --include sizes.json --include home_fixes.json --include "goalies_*.zip" # only these files: never all_teams.csv or incoming/
     ;;
   *) echo "usage: drive_sync.sh pull|push" >&2; exit 2 ;;
 esac

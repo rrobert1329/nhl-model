@@ -120,3 +120,16 @@ Origin: `docs/superpowers/specs/2026-12-04-nhl-model-design.md`.
 - Why (c): no backup is needed at this time. Ryne wants to publish our own metrics built from NHL API play-by-play
   eventually (`NOTES.md` item 11).
 - Undo: change this entry and `NOTES.md` item 11.
+
+**D19. 2026-12-04 - Home/away for games MoneyPuck mislabels comes from the NHL schedule (Ryne approved the fix).**
+- Found on the first real run: in 115 games, neither team is marked home in MoneyPuck's team file. All are Phoenix
+  Coyotes home games (now Utah) in 2011-12 (50, incl. playoffs), 2012-13 (24) and 2013-14 (41). The NHL's own data
+  confirms Phoenix hosted, e.g. game 2011020055 (WPG at PHX, 2011-10-15).
+- Options: (a) drop those games; (b) guess the home team from MoneyPuck alone; (c) look up the home team in the NHL
+  schedule (`/score/<date>`) for exactly the games that do not have one home row.
+- Why (c): it uses the official record and keeps every game. Each game is looked up once and saved in
+  `raw/home_fixes.json` (kept on Drive). The report shows a WARN with the count. More than 300 such games means
+  MoneyPuck changed its format, so no repair is tried and the run BLOCKs; a game the NHL schedule cannot confirm also
+  BLOCKs.
+- Built in `scripts/update_data.py` (`repair_home_flags`), `scripts/drive_sync.sh`.
+- Undo: remove `repair_home_flags` from `check_and_load`; the one-home-row check then BLOCKs those games again.
