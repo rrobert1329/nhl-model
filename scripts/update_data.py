@@ -49,13 +49,15 @@ def opening_window(day: date) -> bool:
     return day < date(settings.season_of(day), 10, 20)
 
 
-def repair_home_flags(team_games: pd.DataFrame, fixes: dict, get) -> tuple[pd.DataFrame, dict, int]:
+def repair_home_flags(team_games: pd.DataFrame, fixes: dict, get) -> tuple[pd.DataFrame, dict, int, int]:
     """Where MoneyPuck does not mark exactly one home team, take the home team from the NHL schedule (D19).
-    Lookups are saved in `fixes` so each game is asked about once. Returns (team games, fixes, games repaired)."""
+    Lookups are saved in `fixes` so each game is asked about once.
+    Returns (team games, fixes, newly repaired games, games repaired from earlier lookups)."""
     homes = team_games.groupby("game_id").is_home.sum()
     bad = homes.index[homes != 1]
     if len(bad) == 0 or len(bad) > MAX_HOME_REPAIRS:
-        return team_games, fixes, 0  # nothing to do, or too many: leave it for the one-home-row check to BLOCK
+        return team_games, fixes, 0, 0  # nothing to do, or too many: leave it for the one-home-row check to BLOCK
+    known_before = set(fixes)
     todo = team_games[team_games.game_id.isin(bad) & ~team_games.game_id.isin(list(fixes))]
     for d in sorted(todo.game_date.unique()):
         scores = parse_scores(fetch_json(f"/score/{d}", get=get))
@@ -64,7 +66,9 @@ def repair_home_flags(team_games: pd.DataFrame, fixes: dict, get) -> tuple[pd.Da
     team_games = team_games.copy()
     team_games.loc[known, "is_home"] = team_games.loc[known, "team"] == team_games.loc[known, "game_id"].map(fixes)
     now = team_games[known].groupby("game_id").is_home.sum()
-    return team_games, fixes, int((now == 1).sum())  # count only games that now have exactly one home row
+    fixed = now.index[now == 1]  # count only games that now have exactly one home row
+    old = sum(g in known_before for g in fixed)
+    return team_games, fixes, len(fixed) - old, old
 
 
 def season_label_check(team_games: pd.DataFrame) -> Check:
@@ -145,9 +149,11 @@ def check_and_load(day: date, backfill: bool, get, checks: list[Check]) -> dict:
 
     team_games = load_team_games(staged[TEAM_FILE])
     fixes = {int(g): h for g, h in read_json(settings.RAW_DIR / HOME_FIXES).items()}
-    team_games, fixes, repaired = repair_home_flags(team_games, fixes, get)
-    if repaired:
-        checks.append(Check("Home/away repaired", "WARN", f"Home/away was repaired from the NHL schedule for {repaired} games where MoneyPuck did not mark exactly one home team (D19)."))
+    team_games, fixes, new, old = repair_home_flags(team_games, fixes, get)
+    if new:
+        checks.append(Check("Home/away repaired", "WARN", f"Home/away was repaired from the NHL schedule for {new} new games where MoneyPuck did not mark exactly one home team (D19); {old} known games were repaired from earlier lookups."))
+    elif old:
+        checks.append(Check("Home/away repaired", "PASS", f"{old} known games were repaired from earlier NHL schedule lookups (D19); no new ones."))
     # Goalie history = every goalie zip we already have, with today's fresh downloads replacing same-named ones.
     zips = {p.name: p for p in settings.RAW_DIR.glob("goalies_*.zip")} | {n: p for n, p in staged.items() if n != TEAM_FILE}
     goalie_games = pd.concat([load_goalie_games(p) for _, p in sorted(zips.items())], ignore_index=True)

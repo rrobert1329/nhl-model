@@ -14,7 +14,8 @@ Layers: **Process**, **Toolbox**, **Proof**, **Model** (fixed in a version branc
 7. **Goalie-projection source:** not chosen yet (a lineup site or the NHL API game preview; decide in phase 4).
 8. **Empty-net timing and rates:** fit from MoneyPuck shot/event data or published rates; must be validated.
 9. **Historical-odds backtest:** only when Odds API credits allow.
-10. **Phase 1 hand-off (open):** Drive folder, six secrets and the merge to `main` are done; the secrets were proved by a
+10. **DONE 2026-12-04: Phase 1 hand-off.** First backfill run passed ("Data OK with warnings", 2008-09 to 2026-12-03).
+    Earlier notes: Drive folder, six secrets and the merge to `main` are done; the secrets were proved by a
     green playbook-sync run on 2026-12-04 (`NHL_Data/playbook/VERSION.txt` = commit 0a78512). Still to do: run Actions > daily-data > Run workflow with backfill
     ticked and read `NHL_Data/reports/data_<date>.md` (expect no BLOCK, 2008 to yesterday, 32 teams). Log any
     real-data surprises here.

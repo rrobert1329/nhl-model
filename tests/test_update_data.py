@@ -275,12 +275,15 @@ def test_missing_home_flags_are_repaired_from_nhl_schedule(dirs, season_games, m
     assert update_data.run(DAY, get=history_get(season_games, calls)) == 0
     tg = pd.read_parquet(settings.WORK_DIR / "team_games.parquet")
     assert (tg.groupby("game_id").is_home.sum() == 1).all()
-    assert "repaired from the NHL schedule for 3 games" in report()
+    assert "repaired from the NHL schedule for 3 new games" in report()
     assert len(json.loads((settings.RAW_DIR / "home_fixes.json").read_text())) == 3
     # Second run uses the saved fixes: no more history lookups.
     calls.clear()
     assert update_data.run(DAY, get=history_get(season_games, calls)) == 0
     assert calls == []
+    # Known repairs are no longer a warning; only new ones would be.
+    assert "| Home/away repaired | PASS |" in report() and "3 known games" in report()
+    assert "Data OK**" in report() or "**Data OK**" in report()
 
 
 def test_home_flag_the_nhl_schedule_cannot_confirm_still_blocks(dirs, season_games, monkeypatch):
