@@ -46,8 +46,17 @@ def test_goalies_csv_and_zip(tmp_path):
 
 
 class FakeResp:
-    def __init__(self, body, length):
+    def __init__(self, body, length, encoding=None, wire=None):
         self.body, self.headers = body, {"Content-Length": str(length)}
+        if encoding:
+            self.headers["Content-Encoding"] = encoding
+        self.raw = type("Raw", (), {"tell": lambda _s: wire})()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        self.closed = True
 
     def raise_for_status(self):
         pass
@@ -82,4 +91,18 @@ def test_download_http_error_keeps_old_file(tmp_path):
 
     with pytest.raises(requests.HTTPError):
         mp.download("http://x", dest, get=bad)
+    assert dest.read_text() == "old"
+
+
+def test_download_gzip_uses_wire_bytes(tmp_path):
+    dest = tmp_path / "a.csv"
+    mp.download("http://x", dest, get=lambda *a, **k: FakeResp(b"decoded-longer", 5, "gzip", 5))
+    assert dest.read_text() == "decoded-longer"
+
+
+def test_download_gzip_short_wire_read_keeps_old_file(tmp_path):
+    dest = tmp_path / "a.csv"
+    dest.write_text("old")
+    with pytest.raises(IOError):
+        mp.download("http://x", dest, get=lambda *a, **k: FakeResp(b"decoded-longer", 5, "gzip", 3))
     assert dest.read_text() == "old"

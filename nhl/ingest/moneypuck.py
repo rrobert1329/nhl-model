@@ -26,16 +26,19 @@ def download(url: str, dest: Path, timeout=300, get=requests.get) -> Path:
     dest.parent.mkdir(parents=True, exist_ok=True)
     part = dest.with_suffix(dest.suffix + ".part")
     try:
-        r = get(url, stream=True, timeout=timeout)
-        r.raise_for_status()
-        written = 0
-        with open(part, "wb") as f:
-            for chunk in r.iter_content(1 << 20):
-                f.write(chunk)
-                written += len(chunk)
-        expected = r.headers.get("Content-Length")
-        if expected is not None and int(expected) != written:
-            raise IOError(f"Short download from {url}: got {written} bytes, expected {expected}")
+        # Ask for uncompressed bytes so the size check below is simple.
+        with get(url, stream=True, timeout=timeout, headers={"Accept-Encoding": "identity"}) as r:
+            r.raise_for_status()
+            written = 0
+            with open(part, "wb") as f:
+                for chunk in r.iter_content(1 << 20):
+                    f.write(chunk)
+                    written += len(chunk)
+            expected = r.headers.get("Content-Length")
+            # If the server compressed anyway, written bytes are decoded; count bytes read off the wire instead.
+            got = r.raw.tell() if r.headers.get("Content-Encoding") else written
+            if expected is not None and int(expected) != got:
+                raise IOError(f"Short download from {url}: got {got} bytes, expected {expected}")
         part.replace(dest)
     except BaseException:
         part.unlink(missing_ok=True)
