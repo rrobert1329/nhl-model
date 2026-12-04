@@ -1,0 +1,62 @@
+# NHL daily card: process
+
+Written 2026-12-04 from Ryne's decisions D1-D14 (`docs/decisions_log.md`). If this file and the design doc disagree,
+this file wins (D13). Parts not built yet say so; each phase fills in its part.
+
+## 1. Purpose
+
+Predict each NHL game's final-score distribution from hockey data alone, turn it into fair prices for moneyline,
+puck line and total, and have a card ready early morning on game day at or near the opening lines. Success is
+measured mainly by closing-line value (CLV) and by whether lines move toward the model after a bet (D5).
+
+## 2. Ground rules
+
+- **Betting lines are never model inputs.** Lines are only for comparison and logging, never to build the prediction. A model anchored to the market can't beat it (D4, Ryne's decision).
+- A data pull that comes back short must stop the card, never pass silently (`CHECKS.md`).
+- A card that is only ready after the line has moved counts as a failure (D6).
+- This playbook is the single source of truth (D13): no rule lives only in chat or memory.
+
+## 3. Daily timeline (Central time)
+
+Times are Claude's call, not yet confirmed by Ryne (D14).
+
+1. ~4:30 AM - GitHub Action pulls last night's results and MoneyPuck updates, runs the data checks, refits team ratings.
+2. ~5:30 AM - pull probable goalies and lineup news; pull a morning odds snapshot (one Odds API call).
+3. ~6:00 AM - the model prices every game; the card is written with plays where model and book differ enough.
+4. Ryne bets early morning.
+5. 6 PM - the existing closing-line snapshot (keep the Apps Script or move it into the repo; builder's choice).
+6. Next morning - settle results, compute CLV, update the tally.
+
+## 4. Goalies and lineups
+
+- The starting goalie is a **required input** (D8). Each morning record the projected starter and how sure the source
+  is: confirmed / likely / unknown.
+- Track how often the morning projection turns out wrong (`goalie_log`). If morning goalie/lineup projections prove
+  unreliable, betting time shifts later (D6). The decision is data-driven, not by hand.
+- A couple of **buybacks** when a lineup changes dramatically are acceptable (D7). A buyback is logged as its own
+  bet, linked to the original, with the reason.
+
+## 5. Plays and stakes
+
+- **Stake:** flat 1 unit per play until edge size is proven to matter (D10, Claude's call).
+- **Markets:** the engine prices moneyline, puck line and total from day one. Moneyline is live first; puck line and
+  totals are shadow-tracked until the backtest shows the overtime and empty-net handling is calibrated (D11, Claude's call).
+- **Books:** Ryne bets at several books. The bet log records the book and line actually bet; the card shows the
+  model's fair price against the best available line in the morning snapshot; CLV is measured against the close at the
+  book bet (D12, Claude's call).
+
+## 6. Inputs
+
+Not built yet (phase 1 builds the data files; phases 4-5 add goalie and odds inputs).
+
+## 7. Steps
+
+Not built yet (phase 5).
+
+## 8. Definition of done
+
+Not built yet (phase 5).
+
+## 9. Edge cases
+
+Not built yet (phase 5; add cases as they appear).

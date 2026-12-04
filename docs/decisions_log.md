@@ -1,0 +1,87 @@
+# Decisions log
+
+Every decision, numbered. Format: date - decision; options; why; how to undo.
+Decisions marked "(Claude's call, not yet confirmed by Ryne)" were proposed by Claude; Ryne can overrule any of them.
+Origin: `docs/superpowers/specs/2026-12-04-nhl-model-design.md`.
+
+**D1. 2026-12-04 - Start from scratch; the old Oct 2026 notebooks (NHL_01 ... NHL_06) are abandoned.**
+- Options: (a) fix the old notebooks; (b) start a new repo.
+- Why (b): the old attempt stalled on running notebooks by hand and on a data gap that was never pinned down. Only the
+  MoneyPuck history already in Drive and the 6 PM closing-line snapshot script carry over.
+- Undo: the old notebooks are untouched in Drive.
+
+**D2. 2026-12-04 - A GitHub repo worked in Claude Code sessions, with scheduled runs.**
+- Options: (a) Colab notebooks run by hand; (b) repo + Claude Code + scheduled runs.
+- Why (b): fixes the workflow problem. Scheduled data jobs run in GitHub Actions (the Claude Code container can only
+  reach GitHub and package registries) and sync with Drive via rclone, as in `cbb-model`. The Actions part is
+  Claude's call, not yet confirmed by Ryne.
+- Undo: move the code back into notebooks.
+
+**D3. 2026-12-04 - Approach A: team scoring rates from expected goals, then simulate the game thousands of times.**
+- Options: (A) attack/defense ratings from expected goals, simulate incl. overtime, shootout and empty-net goals;
+  (B) machine learning on game features; (C) start from the market line.
+- Why A: interpretable, one engine prices moneyline, puck line and total. B overfits easily (~1,300 games a season)
+  and is a black box.
+- Undo: build B or C as a separate model version with its own study.
+
+**D4. 2026-12-04 - Betting lines are never model inputs (approach C rejected by Ryne).**
+- Options: (a) lines only for comparison and logging; (c) start from the market line and adjust.
+- Why (a): a model anchored to the market cannot beat it, and (c) also needs scarce historical odds.
+- Undo: only Ryne can reverse this.
+
+**D5. 2026-12-04 - Goals: beat the market, and bet before the market moves. Closing-line value (CLV) is the main scorecard.**
+- Options: judge by profit only; judge mainly by CLV.
+- Why CLV: it shows skill over a much smaller sample than profit does.
+- Undo: change the success measures in the playbook.
+
+**D6. 2026-12-04 - Bet early morning on game day, at or near the opening lines; shift later if goalie/lineup projections prove unreliable.**
+- Options: bet early; bet after lineups are confirmed.
+- Why: early lines are where the edge is largest. The projection reliability is tracked (`goalie_log`), so the shift is
+  data-driven, not by hand.
+- Undo: move the card time later in the playbook.
+
+**D7. 2026-12-04 - A few buybacks when a lineup changes dramatically are acceptable; each is logged as its own bet, linked to the original, with the reason.**
+- Options: never buy back; allow it, logged.
+- Why: lineup news can arrive after the morning bet; logging it as a linked bet keeps the record honest.
+- Undo: remove the buyback rule from `PROCESS.md`.
+
+**D8. 2026-12-04 - The starting goalie is a required input.**
+- Options: ignore the goalie; use the team's average goalie; make tonight's starter required.
+- Why: goalie quality swings a game more than any other single player. Each morning the projected starter and how
+  sure the source is (confirmed / likely / unknown) are recorded.
+- Undo: drop the goalie adjustment in the model.
+
+**D9. 2026-12-04 - Data checks are Block or Warn (Claude's call, not yet confirmed by Ryne).**
+- Options: warn on everything; block on everything; two levels.
+- Why two levels: a short or gapped data pull must stop the card; a missing goalie should only flag it. Mirrors
+  `cbb-model`. The list is in `playbooks/deepdive/CHECKS.md`.
+- Undo: change the Block/Warn marks in `CHECKS.md`.
+
+**D10. 2026-12-04 - Staking is a flat 1 unit per play (Claude's call, not yet confirmed by Ryne).**
+- Options: flat; size by edge.
+- Why: same as CBB, until a study shows bigger edges win more often.
+- Undo: change section 5 of `PROCESS.md`.
+
+**D11. 2026-12-04 - The engine prices moneyline, puck line and total from day one; moneyline goes live first, puck line and totals are shadow-tracked (Claude's call, not yet confirmed by Ryne).**
+- Options: moneyline only; all three live; all three priced, one live.
+- Why: the overtime and empty-net handling must be shown calibrated before real money goes on puck lines and totals.
+- Undo: mark puck line / totals live in `PROCESS.md` once the backtest passes.
+
+**D12. 2026-12-04 - Ryne bets at several books; the card compares the model's fair price with the best available line in the morning snapshot; CLV is measured against the close at the book bet (Claude's call, not yet confirmed by Ryne).**
+- Options: one book; several books.
+- Why: matches how Ryne bets (as in `nba-model` D19).
+- Undo: pick one book in `PROCESS.md`.
+
+**D13. 2026-12-04 - The playbook is the single source of truth.**
+- Options: rules spread over chats, memory and docs; rules only in committed files.
+- Why: the repo is the only memory, so no session depends on chat history. If the design doc and the playbook ever
+  disagree, the playbook wins.
+- Undo: not advised.
+
+**D14. 2026-12-04 - New Drive folder `NHL_Data/`; MoneyPuck history downloaded fresh; season label = start year.**
+- Options: reuse "Hockey Data"; new folder.
+- Why: "Hockey Data" is left untouched. MoneyPuck's own files are the source (one all-seasons team file plus goalie
+  zips). The season label (2026 = 2026-27) matches MoneyPuck's. The folder layout (`raw/`, `work/`, `reports/`,
+  `playbook/`), the daily times (~4:30 AM data pull, ~5:30 AM goalies and odds, ~6:00 AM card, Central time) and the
+  playbook copy to Drive `NHL_Data/playbook/` by a GitHub Action are Claude's call, not yet confirmed by Ryne.
+- Undo: change the folder or times in `CLAUDE.md` and `PROCESS.md`.
