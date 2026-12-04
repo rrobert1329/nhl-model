@@ -28,3 +28,7 @@ Layers: **Process**, **Toolbox**, **Proof**, **Model** (fixed in a version branc
 ## Lessons
 
 None yet.
+13. **Separate playoff engine (later, D32):** playoff hockey (5-on-5 sudden-death overtime, no shootout) gets its own
+    engine and its own design conversation before the spring playoffs.
+14. **Closing-line snapshots stopped (open, before the betting phase):** the old 6 PM Apps Script's daily files in
+    "Hockey Data" end on 2026-11-05. CLV needs closing lines: fix the script or replace it with a GitHub job (phase 5).

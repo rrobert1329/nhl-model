@@ -134,3 +134,51 @@ Origin: `docs/superpowers/specs/2026-12-04-nhl-model-design.md`.
   BLOCKs.
 - Built in `scripts/update_data.py` (`repair_home_flags`), `scripts/drive_sync.sh`.
 - Undo: remove `repair_home_flags` from `check_and_load`; the one-home-row check then BLOCKs those games again.
+
+## Phase 2 design (2026-12-04, decided by Ryne in a question-by-question review)
+
+**D20. Phase 2 = the engine plus a prediction for every past regular-season game.** Each prediction uses only data
+from before that game ("walk-forward"). Phase 3 grades those predictions. Undo: change the Phase 2 plan.
+
+**D21. Seasons.** 2008-09 to 2014-15 are rating history only (warm-up). Tune on 2015-16 to 2022-23 (3-on-3 overtime
+began in 2015-16, so earlier seasons would teach the simulator the wrong overtime). Check on 2023-24 and 2024-25.
+**2025-26 is locked** and scored once, at the end of Phase 3.
+
+**D22. Team ratings blend shot quality with actual goals.** MoneyPuck's score- and venue-adjusted expected goals plus
+actual goals; the tuning seasons choose the mix. Splitting even strength from special teams waits until it shows a
+clear gain on the tuning seasons.
+
+**D23. Older games fade smoothly.** The fade speed, how much of last season carries over, and how strongly early-season
+ratings are pulled toward league average are all chosen by the tuning seasons.
+
+**D24. The history run uses the goalie who actually started.** Live, the projected starter is used; Phase 4 measures
+the cost of a wrong projection.
+
+**D25. Adjustments: home ice, back-to-backs and travel.** Travel = straight-line miles from the last game's arena plus
+a flag for crossing two or more time zones. Neutral-site games count the miles but get no home-ice boost. Each
+adjustment stays only if it improves the tuning-season results.
+
+**D26. The simulator plays each game minute by minute.** The trailing team pushes harder; late in close games the
+trailing team may pull its goalie (goals at both ends become likelier); 3-on-3 overtime, then a shootout.
+
+**D27. Outputs per game:** each team's expected goals, the full spread of final scores, win chances and puck line
+(+/-1.5) chances. Totals are priced against the book's actual line at card time, from the stored score spread.
+
+**D28. How "better" is judged while tuning (fixed before any numbers are seen).** Ratings: how well win chances match
+results (a 60% call should win about 60% of the time). Simulator: whether its spread of total goals and its share of
+games reaching overtime match real games across many games. Average goal error is not used (one blowout skews it).
+
+**D29. Empty-net and late-game rates come from MoneyPuck's shot-by-shot files, 2015-16 onward**, downloaded once per
+season by a GitHub job and kept on Drive.
+
+**D30. All Phase 2 work runs in GitHub jobs** (no Drive access from code sessions). A hand-started "study" job runs one
+named script and saves its report and small result tables to Drive only; nothing is committed automatically.
+
+**D31. Daily predictions of today's games wait for Phase 4** (the goalie feed); no shadow predictions with guessed
+goalies.
+
+**D32. Playoffs are left out entirely.** Playoff games do not feed the ratings, tuning or checking, and last season's
+carry-over uses regular-season games only. Playoff data stays saved for a separate playoff engine, designed later.
+
+**D33. The old "Hockey Data" Drive folder is not used.** Its MoneyPuck goalie file duplicates what the daily job
+downloads; its odds cover only ~100 games of 2026-27; its model outputs belong to the abandoned notebooks.
