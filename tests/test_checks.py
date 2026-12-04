@@ -1,0 +1,77 @@
+import pandas as pd
+
+from nhl.checks import Check, min_rows, no_date_gaps, not_shrunk, summarize, teams_present, two_rows_per_game
+from nhl.teams import TEAM_CODES
+
+
+def _dates(*ranges):
+    return pd.Series(pd.concat([pd.Series(pd.date_range(a, b)) for a, b in ranges], ignore_index=True))
+
+
+def test_not_shrunk_blocks_truncated(tmp_path):
+    p = tmp_path / "f.csv"
+    p.write_bytes(b"x" * 900)
+    assert not_shrunk(p, 1000, "teams").level == "BLOCK"
+    assert not_shrunk(p, 910, "teams").level == "PASS"
+    assert not_shrunk(p, None, "teams").level == "PASS"  # first run: nothing to compare
+
+
+def test_not_shrunk_blocks_missing_file(tmp_path):
+    assert not_shrunk(tmp_path / "nope.csv", None, "teams").level == "BLOCK"
+
+
+def test_two_rows_per_game():
+    assert two_rows_per_game(pd.DataFrame({"game_id": [1, 1, 2]}), "tg").level == "BLOCK"
+    assert two_rows_per_game(pd.DataFrame({"game_id": [1, 1, 2, 2]}), "tg").level == "PASS"
+
+
+def test_summary_flags_block():
+    blocked, md = summarize([Check("a", "PASS", ""), Check("b", "BLOCK", "short")])
+    assert blocked and "BLOCK" in md and "| Check | Result | Detail |" in md
+
+
+def test_summary_warn_is_not_block():
+    blocked, _ = summarize([Check("a", "WARN", "hmm")])
+    assert not blocked
+
+
+def test_min_rows():
+    df = pd.DataFrame({"a": range(5)})
+    assert min_rows(df, 6, "x").level == "BLOCK"
+    assert "5" in min_rows(df, 6, "x").detail and "6" in min_rows(df, 6, "x").detail
+    assert min_rows(df, 5, "x").level == "PASS"
+
+
+def test_teams_present():
+    codes = pd.Series(sorted(TEAM_CODES))
+    assert teams_present(codes, "t", 2024).level == "PASS"
+    missing = teams_present(codes[codes != "UTA"], "t", 2024)
+    assert missing.level == "BLOCK" and "UTA" in missing.detail
+    assert teams_present(codes[:10], "t", 2015).level == "PASS"  # old season: not applicable
+
+
+def test_gap_in_season_blocks():
+    d = _dates(("2024-11-20", "2024-12-01"), ("2024-12-16", "2024-12-20"))
+    c = no_date_gaps(d, "g")
+    assert c.level == "BLOCK" and "2024-12-01" in c.detail and "2024-12-16" in c.detail
+
+
+def test_small_gap_passes():
+    assert no_date_gaps(_dates(("2024-11-20", "2024-12-01"), ("2024-12-10", "2024-12-20")), "g").level == "PASS"
+
+
+def test_summer_gap_passes():
+    assert no_date_gaps(_dates(("2024-04-10", "2024-04-16"), ("2024-10-04", "2024-10-10")), "g").level == "PASS"
+
+
+def test_summer_gap_blocks_when_breaks_off():
+    d = _dates(("2024-04-10", "2024-04-16"), ("2024-10-04", "2024-10-10"))
+    assert no_date_gaps(d, "g", season_breaks=False).level == "BLOCK"
+
+
+def test_olympic_break_passes():
+    assert no_date_gaps(_dates(("2026-01-25", "2026-02-05"), ("2026-02-25", "2026-03-10")), "g").level == "PASS"
+
+
+def test_covid_pause_passes():
+    assert no_date_gaps(_dates(("2020-03-01", "2020-03-11"), ("2020-08-01", "2020-08-10")), "g").level == "PASS"
