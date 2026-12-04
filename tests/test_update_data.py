@@ -291,7 +291,7 @@ def test_home_flag_the_nhl_schedule_cannot_confirm_still_blocks(dirs, season_gam
     def mixed(url, **k):
         return get(url, **k) if "/score/" in url and not url.endswith(str(DAY - timedelta(days=1))) else base(url, **k)
     assert update_data.run(DAY, get=mixed) == 1
-    assert "exactly one home row" in report()
+    assert "| Each game has exactly one home row | BLOCK |" in report()
 
 
 def test_too_many_missing_home_flags_is_not_repaired(dirs, season_games, monkeypatch):

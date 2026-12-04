@@ -63,7 +63,8 @@ def repair_home_flags(team_games: pd.DataFrame, fixes: dict, get) -> tuple[pd.Da
     known = team_games.game_id.isin(bad) & team_games.game_id.isin(list(fixes))
     team_games = team_games.copy()
     team_games.loc[known, "is_home"] = team_games.loc[known, "team"] == team_games.loc[known, "game_id"].map(fixes)
-    return team_games, fixes, team_games.loc[known, "game_id"].nunique()
+    now = team_games[known].groupby("game_id").is_home.sum()
+    return team_games, fixes, int((now == 1).sum())  # count only games that now have exactly one home row
 
 
 def season_label_check(team_games: pd.DataFrame) -> Check:
