@@ -112,8 +112,9 @@ every rule and decision lives in committed files, so no session depends on chat 
 - If this design doc and the playbook ever disagree, **the playbook wins**; this doc is the origin, not a living file.
 - A GitHub Action copies the committed playbook to Drive `NHL_Data/playbook/` with a `VERSION.txt` (commit), so the
   claude.ai NHL Betting project reads the same rules, as `nba-model/scripts/playbook_sync.sh` does. [Claude's call]
-- New Drive folder `NHL_Data/` for this model; the MoneyPuck history is copied in from "Hockey Data", which is left
-  untouched. [Claude's call]
+- New Drive folder `NHL_Data/` for this model. MoneyPuck history is downloaded fresh from MoneyPuck's own files
+  (one all-seasons team file plus goalie zips); "Hockey Data" is left untouched. [Claude's call]
+- MoneyPuck terms: free for non-commercial use, credit MoneyPuck, download only the files listed on its data page.
 
 ## 7. Build phases
 
