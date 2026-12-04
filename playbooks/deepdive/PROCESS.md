@@ -1,6 +1,6 @@
 # NHL daily card: process
 
-Written 2026-12-04 from Ryne's decisions D1-D14 (`docs/decisions_log.md`). If this file and the design doc disagree,
+Written 2026-12-04 from decisions D1-D14 (`docs/decisions_log.md`; some are Claude's calls, marked there and below). If this file and the design doc disagree,
 this file wins (D13). Parts not built yet say so; each phase fills in its part.
 
 ## 1. Purpose

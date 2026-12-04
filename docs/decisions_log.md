@@ -78,10 +78,10 @@ Origin: `docs/superpowers/specs/2026-12-04-nhl-model-design.md`.
   disagree, the playbook wins.
 - Undo: not advised.
 
-**D14. 2026-12-04 - New Drive folder `NHL_Data/`; MoneyPuck history downloaded fresh; season label = start year.**
+**D14. 2026-12-04 - New Drive folder `NHL_Data/`; MoneyPuck history downloaded fresh; season label = start year (all Claude's call, not yet confirmed by Ryne).**
 - Options: reuse "Hockey Data"; new folder.
 - Why: "Hockey Data" is left untouched. MoneyPuck's own files are the source (one all-seasons team file plus goalie
   zips). The season label (2026 = 2026-27) matches MoneyPuck's. The folder layout (`raw/`, `work/`, `reports/`,
   `playbook/`), the daily times (~4:30 AM data pull, ~5:30 AM goalies and odds, ~6:00 AM card, Central time) and the
-  playbook copy to Drive `NHL_Data/playbook/` by a GitHub Action are Claude's call, not yet confirmed by Ryne.
+  playbook copy to Drive `NHL_Data/playbook/` by a GitHub Action are also Claude's call.
 - Undo: change the folder or times in `CLAUDE.md` and `PROCESS.md`.

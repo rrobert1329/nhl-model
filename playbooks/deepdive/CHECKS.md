@@ -8,10 +8,10 @@ confirmed by Ryne (D9); it mirrors `cbb-model`.
 
 | Check | Built |
 |---|---|
-| A pull has fewer rows or games than expected | built in phase 1 (Task 3) |
-| A date gap in the data | built in phase 1 (Task 3) |
-| A team is missing | built in phase 1 (Task 3) |
-| A file is shorter than its last good size | built in phase 1 (Task 3) |
+| A pull has fewer rows or games than expected | built in phase 1 |
+| A date gap in the data | built in phase 1 |
+| A team is missing | built in phase 1 |
+| A file is shorter than its last good size | built in phase 1 |
 | Games on today's schedule with no rating | phase 2 |
 
 ## Warn (card runs, flagged)
@@ -20,7 +20,7 @@ confirmed by Ryne (D9); it mirrors `cbb-model`.
 |---|---|
 | Starting goalie unknown | phase 4 |
 | Odds snapshot missing a book | phase 5 |
-| MoneyPuck update is stale | built in phase 1 (Task 3) |
+| MoneyPuck update is stale | built in phase 1 |
 
 ## Adding a check
 
