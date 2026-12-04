@@ -65,6 +65,23 @@
     "abbrev": "COL",
     "score": 0
    }
+  },
+  {
+   "id": 2026040001,
+   "gameDate": "2026-12-03",
+   "gameState": "OFF",
+   "gameType": 4,
+   "homeTeam": {
+    "abbrev": "ATL",
+    "score": 3
+   },
+   "awayTeam": {
+    "abbrev": "MET",
+    "score": 2
+   },
+   "gameOutcome": {
+    "lastPeriodType": "REG"
+   }
   }
  ]
 }

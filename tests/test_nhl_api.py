@@ -78,3 +78,15 @@ def test_fetch_raises_after_three_failures():
     with pytest.raises(IOError):
         fetch_json("/x", get=get, sleep=lambda s: None)
     assert len(get.calls) == 3
+
+
+def test_scores_drop_all_star_games():
+    assert 2026040001 not in set(scores.game_id)
+
+
+def test_finished_game_missing_score_raises_clear_error():
+    js = {"currentDate": "2026-12-03", "games": [{"id": 7, "gameState": "OFF", "gameType": 2,
+          "homeTeam": {"abbrev": "TOR"}, "awayTeam": {"abbrev": "FLA", "score": 1},
+          "gameOutcome": {"lastPeriodType": "REG"}}]}
+    with pytest.raises(ValueError, match="7.*score"):
+        parse_scores(js)

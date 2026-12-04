@@ -41,15 +41,22 @@ def parse_schedule(js: dict) -> pd.DataFrame:
     return df
 
 
+def _score_row(g: dict, js: dict) -> dict:
+    """Read one finished game. A missing score or outcome stops the run, so no game is silently lost."""
+    try:
+        return {"game_id": g["id"], "game_date": pd.Timestamp(g.get("gameDate") or js["currentDate"]).date(),
+                "home": g["homeTeam"]["abbrev"], "away": g["awayTeam"]["abbrev"],
+                "home_goals": g["homeTeam"]["score"], "away_goals": g["awayTeam"]["score"],
+                "last_period": g["gameOutcome"]["lastPeriodType"]}
+    except KeyError as e:
+        raise ValueError(f"Game {g.get('id')} is {g['gameState']} but is missing field {e}") from e
+
+
 def parse_scores(js: dict) -> pd.DataFrame:
-    """One row per finished game (FINAL or OFF). last_period is REG, OT or SO."""
-    rows = [
-        {"game_id": g["id"], "game_date": pd.Timestamp(g.get("gameDate") or js["currentDate"]).date(),
-         "home": g["homeTeam"]["abbrev"], "away": g["awayTeam"]["abbrev"],
-         "home_goals": g["homeTeam"]["score"], "away_goals": g["awayTeam"]["score"],
-         "last_period": g["gameOutcome"]["lastPeriodType"]}
-        for g in js.get("games", []) if g["gameState"] in ("FINAL", "OFF")
-    ]
+    """One row per finished regular-season or playoff game (FINAL or OFF). last_period is REG, OT or SO.
+    Preseason and all-star games are dropped: their team codes are not NHL teams."""
+    rows = [_score_row(g, js) for g in js.get("games", [])
+            if g["gameState"] in ("FINAL", "OFF") and g["gameType"] in (2, 3)]
     df = pd.DataFrame(rows, columns=SCORE_COLS)
     df["home"], df["away"] = normalize_column(df.home), normalize_column(df.away)
     return df
