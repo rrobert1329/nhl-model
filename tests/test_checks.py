@@ -75,3 +75,23 @@ def test_olympic_break_passes():
 
 def test_covid_pause_passes():
     assert no_date_gaps(_dates(("2020-03-01", "2020-03-11"), ("2020-08-01", "2020-08-10")), "g").level == "PASS"
+
+
+def test_two_rows_per_game_blocks_missing_ids():
+    assert two_rows_per_game(pd.DataFrame({"game_id": [1, 1, None, None]}), "tg").level == "BLOCK"
+
+
+def test_long_summer_gap_blocks():
+    assert no_date_gaps(_dates(("2023-06-10", "2023-06-15"), ("2023-12-01", "2023-12-05")), "g").level == "BLOCK"
+
+
+def test_normal_summer_gap_passes():
+    assert no_date_gaps(_dates(("2023-06-10", "2023-06-20"), ("2023-10-08", "2023-10-15")), "g").level == "PASS"
+
+
+def test_2012_lockout_passes():
+    assert no_date_gaps(_dates(("2012-06-01", "2012-06-11"), ("2013-01-19", "2013-01-25")), "g").level == "PASS"
+
+
+def test_2020_bubble_to_2021_passes():
+    assert no_date_gaps(_dates(("2020-09-20", "2020-09-28"), ("2021-01-13", "2021-01-20")), "g").level == "PASS"

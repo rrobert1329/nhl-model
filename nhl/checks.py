@@ -11,7 +11,11 @@ import pandas as pd
 from nhl.teams import TEAM_CODES
 
 # Known stretches with no games at all (start, end); gaps that overlap these are not errors.
-KNOWN_PAUSES = [(date(2020, 3, 12), date(2020, 8, 1))]  # COVID pause
+KNOWN_PAUSES = [
+    (date(2012, 6, 12), date(2013, 1, 19)),  # 2012-13 lockout
+    (date(2020, 3, 12), date(2020, 8, 1)),   # COVID pause
+    (date(2020, 9, 28), date(2021, 1, 13)),  # delayed 2020-21 start
+]
 
 
 @dataclass
@@ -29,7 +33,7 @@ def min_rows(df: pd.DataFrame, n: int, name: str) -> Check:
 
 def _gap_is_normal(d1: date, d2: date) -> bool:
     """True if a long gap from d1 to d2 is an expected break, not missing data."""
-    if date(d1.year, 4, 15) <= d1 <= date(d1.year, 10, 15):  # end of season, playoffs, summer
+    if date(d1.year, 4, 15) <= d1 <= date(d1.year, 10, 15) and d2 <= date(d1.year, 10, 20):  # normal summer
         return True
     if d1 >= date(d1.year, 2, 1) and d2 <= date(d1.year, 3, 1) and (d2 - d1).days <= 21:  # Olympic / 4 Nations break
         return True
@@ -64,6 +68,8 @@ def not_shrunk(path: Path, last_good_bytes: int | None, name: str, tolerance: fl
 
 
 def two_rows_per_game(df: pd.DataFrame, name: str) -> Check:
+    if df["game_id"].isna().any():
+        return Check(name, "BLOCK", f"{int(df['game_id'].isna().sum())} rows have no game id, so we cannot tell which game they belong to.")
     counts = df["game_id"].value_counts()
     bad = sorted(counts[counts != 2].index)
     if bad:
