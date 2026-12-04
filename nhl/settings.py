@@ -27,4 +27,6 @@ def season_label(start_year: int) -> str:
 
 def season_of(d: date) -> int:
     """Start year of the season a date falls in: Sep-Dec -> same year, Jan-Aug -> year - 1."""
+    if d.year == 2020 and d.month == 9:
+        return 2019  # COVID bubble: the 2019-20 playoffs ran until Sep 28, 2020
     return d.year if d.month >= 9 else d.year - 1

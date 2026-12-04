@@ -15,13 +15,12 @@ Layers: **Process**, **Toolbox**, **Proof**, **Model** (fixed in a version branc
 8. **Empty-net timing and rates:** fit from MoneyPuck shot/event data or published rates; must be validated.
 9. **Historical-odds backtest:** only when Odds API credits allow.
 10. **Phase 1 hand-off (open):** Drive folder, six secrets and the merge to `main` are done; the secrets were proved by a
-    green playbook-sync run on 2026-12-04 (`NHL_Data/playbook/VERSION.txt` = commit 0a78512). Still to do: fix the
-    2019-20 bubble-playoff season-label issue (item 12), then run Actions > daily-data > Run workflow with backfill
+    green playbook-sync run on 2026-12-04 (`NHL_Data/playbook/VERSION.txt` = commit 0a78512). Still to do: run Actions > daily-data > Run workflow with backfill
     ticked and read `NHL_Data/reports/data_<date>.md` (expect no BLOCK, 2008 to yesterday, 32 teams). Log any
     real-data surprises here.
 11. **Our own metrics from NHL play-by-play (later, D18):** build our own shot-quality (expected goals) numbers from the
     NHL API play-by-play and publish them. Not a backup for MoneyPuck. Start only after the phase 3 backtest works.
-12. **Season-label check vs the 2020 bubble (open, blocks the first backfill):** the 2019-20 playoffs ran Aug 1 - Sep 28,
+12. **DONE 2026-12-04: Season-label check vs the 2020 bubble.** Fixed in `season_of` (Sep 2020 = season 2019), with a test. the 2019-20 playoffs ran Aug 1 - Sep 28,
     2020 and MoneyPuck labels them season 2019, but `season_of` says Sep 2020 = 2020, so `season_label_check` would
     BLOCK every real run. Needs a known exception for those dates, with a test (final-review finding, 2026-12-04).
 
