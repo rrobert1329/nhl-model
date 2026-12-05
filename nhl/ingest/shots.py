@@ -36,13 +36,23 @@ def slim_shots(zip_path: Path) -> pd.DataFrame:
 
 
 def check_goal_counts(slim: pd.DataFrame, team_games: pd.DataFrame, season: int, max_bad: float = 0.01) -> str:
-    """Compare each team's goals per game (periods 1-4, so no shootout) with team_games.
+    """Compare each team's goals per game with team_games. MoneyPuck may or may not count the shootout-deciding
+    goal (a period-5 shot), so a game agrees if the shot goals match with periods 1-4 or with all periods.
     Raises ValueError naming the season and up to 5 example games if more than max_bad of games disagree."""
     tg = team_games[(team_games.season == season) & ~team_games.playoff][["game_id", "team", "goals_for"]]
-    shots = (slim[slim.is_goal & (slim.period <= 4)].groupby(["game_id", "team"]).size().rename("shot_goals").reset_index())
-    m = tg.merge(shots, on=["game_id", "team"], how="left").fillna({"shot_goals": 0})
-    bad = m[m.shot_goals != m.goals_for]
-    bad_games = bad.game_id.unique()
+    goals = slim[slim.is_goal]
+
+    def per_team(g):
+        return g.groupby(["game_id", "team"]).size()
+
+    # A game agrees if every team matches with periods 1-4, or every team matches with all periods.
+    m = tg.copy()
+    m["reg"] = per_team(goals[goals.period <= 4]).reindex(pd.MultiIndex.from_frame(m[["game_id", "team"]])).fillna(0).to_numpy()
+    m["all"] = per_team(goals).reindex(pd.MultiIndex.from_frame(m[["game_id", "team"]])).fillna(0).to_numpy()
+    m["reg_ok"], m["all_ok"] = m.reg == m.goals_for, m["all"] == m.goals_for
+    g = m.groupby("game_id")[["reg_ok", "all_ok"]].all()
+    bad_games = g.index[~(g.reg_ok | g.all_ok)]
+    bad = m[m.game_id.isin(bad_games)].rename(columns={"reg": "shot_goals"})
     share = len(bad_games) / max(m.game_id.nunique(), 1)
     msg = f"{len(bad_games)} of {m.game_id.nunique()} games disagree ({share:.2%})"
     if share > max_bad:

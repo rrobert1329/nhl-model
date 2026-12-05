@@ -43,7 +43,10 @@ def run(out: str, get=requests.get) -> int:
             failed = True
             lines.append(f"- {s}: FAILED, nothing written. {e}")
     head = "FAILED: at least one season did not pass." if failed else "All seasons saved or already present."
-    (folder / "report.md").write_text("# Shot files\n\n" + head + "\n\n" + "\n".join(lines) + "\n")
+    (folder / "report.md").write_text("# Shot files\n\n" + head + "\n\n" + "\n".join(lines) + "\n\n"
+        + "Goal check: a game counts as matching if the goals in the shot file equal MoneyPuck's team goals, either "
+        "without or with shootout shots (we do not yet know whether MoneyPuck counts the shootout-winning goal). "
+        "A season fails if more than 1% of its games match neither way.\n")
     return 1 if failed else 0
 
 

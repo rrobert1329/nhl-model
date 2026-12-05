@@ -42,7 +42,7 @@ def run(out: str, get=None, sleep=time.sleep, pause: float = 0.2) -> int:
     save()
     res = pd.concat(parts, ignore_index=True).drop_duplicates("game_id")
     res["season"] = res.game_id // 1_000_000
-    missing = sorted(set(tg.game_id) - set(res.game_id))
+    missing = sorted(set(tg[tg.game_date.between(FIRST, LAST)].game_id) - set(res.game_id))  # only dates we fetched
     text = ["# NHL results history", "", f"Fetched {len(todo)} new dates ({len(done)} already saved). {len(res)} games in total.",
             "", "Games per season:", "", "```", res.groupby("season").size().to_string(), "```", "",
             "Games by how they ended (REG = regulation, OT, SO = shootout):", "", "```", res.last_period.value_counts().to_string(), "```", ""]

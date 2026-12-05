@@ -122,3 +122,29 @@ def test_results_missing_game_exits_1(tmp_path, monkeypatch):
     get = lambda url, timeout=30: Resp(score_json(url.rsplit("/", 1)[1], []))  # noqa: E731
     assert fetch_results.run(str(tmp_path / "o"), get=get, sleep=lambda s: None) == 1
     assert "2023020001" in (tmp_path / "o" / "report.md").read_text()
+
+
+def test_results_check_ignores_games_outside_fetched_dates(tmp_path, monkeypatch):
+    setup_results(tmp_path, monkeypatch)
+    old = pd.DataFrame([dict(game_id=2014020001, game_date=dt.date(2014, 10, 10), team="TOR", playoff=False),
+                        dict(game_id=2025020001, game_date=dt.date(2025, 10, 10), team="TOR", playoff=False)])
+    path = tmp_path / "work" / "team_games.parquet"
+    pd.concat([pd.read_parquet(path), old]).to_parquet(path)
+    data = {"2023-10-10": [2023020001], "2023-10-11": [2023020002]}
+    get = lambda url, timeout=30: Resp(score_json(url.rsplit("/", 1)[1], data[url.rsplit("/", 1)[1]]))  # noqa: E731
+    assert fetch_results.run(str(tmp_path / "o"), get=get, sleep=lambda s: None) == 0
+
+
+def test_goal_check_accepts_shootout_goal_in_period_5_but_not_real_mismatch():
+    def row(game, team, period, goal=True):
+        return dict(game_id=game, team=team, period=period, is_goal=goal)
+    # game 1: TOR 2 goals in periods 1-4 + shootout winner in period 5; team_games counts 3 for TOR, 2 for BOS
+    shots = pd.DataFrame([row(1, "TOR", 1), row(1, "TOR", 3), row(1, "TOR", 5), row(1, "BOS", 2), row(1, "BOS", 4),
+                          row(2, "TOR", 1), row(2, "BOS", 2)])
+    tg = pd.DataFrame([dict(game_id=1, season=2023, team="TOR", goals_for=3, playoff=False),
+                       dict(game_id=1, season=2023, team="BOS", goals_for=2, playoff=False),
+                       dict(game_id=2, season=2023, team="TOR", goals_for=1, playoff=False),
+                       dict(game_id=2, season=2023, team="BOS", goals_for=1, playoff=False)])
+    assert check_goal_counts(shots, tg, 2023).startswith("0 of 2")
+    tg.loc[(tg.game_id == 2) & (tg.team == "BOS"), "goals_for"] = 4
+    assert check_goal_counts(shots, tg, 2023, max_bad=0.6).startswith("1 of 2")
