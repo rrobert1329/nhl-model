@@ -148,3 +148,26 @@ def test_goal_check_accepts_shootout_goal_in_period_5_but_not_real_mismatch():
     assert check_goal_counts(shots, tg, 2023).startswith("0 of 2")
     tg.loc[(tg.game_id == 2) & (tg.team == "BOS"), "goals_for"] = 4
     assert check_goal_counts(shots, tg, 2023, max_bad=0.6).startswith("1 of 2")
+
+
+def test_results_carry_venue_fields_and_refetch_old_file(tmp_path, monkeypatch):
+    setup_results(tmp_path, monkeypatch)
+    # an old file saved without the venue columns: its dates must be fetched again
+    old = pd.DataFrame([dict(game_id=2023020001, game_date=dt.date(2023, 10, 10), home="TOR", away="BOS",
+                             home_goals=3, away_goals=2, last_period="OT")])
+    (tmp_path / "raw").mkdir()
+    old.to_parquet(tmp_path / "raw" / "results_history.parquet")
+
+    def get(url, timeout=30):
+        day = url.rsplit("/", 1)[1]
+        js = score_json(day, [2023020001] if day == "2023-10-10" else [2023020002])
+        if day == "2023-10-10":
+            js["games"][0].update(neutralSite=True, venue={"default": "Avicii Arena"}, venueTimezone="Europe/Stockholm")
+        return Resp(js)
+
+    assert fetch_results.run(str(tmp_path / "o"), get=get, sleep=lambda s: None) == 0
+    r = pd.read_parquet(tmp_path / "raw" / "results_history.parquet").set_index("game_id")
+    assert len(r) == 2
+    assert r.loc[2023020001, "neutral_site"] and r.loc[2023020001, "venue_tz"] == "Europe/Stockholm"
+    assert r.loc[2023020001, "venue"] == "Avicii Arena"
+    assert not r.loc[2023020002, "neutral_site"]

@@ -13,7 +13,7 @@ from nhl.ingest.nhl_api import fetch_json, parse_scores
 from scripts.studies import results_dir
 
 FIRST, LAST = pd.Timestamp("2015-10-01").date(), pd.Timestamp("2025-06-30").date()
-COLS = ["game_id", "game_date", "home", "away", "home_goals", "away_goals", "last_period"]
+COLS = ["game_id", "game_date", "home", "away", "home_goals", "away_goals", "last_period", "neutral_site", "venue", "venue_tz"]
 
 
 def run(out: str, get=None, sleep=time.sleep, pause: float = 0.2) -> int:
@@ -23,6 +23,8 @@ def run(out: str, get=None, sleep=time.sleep, pause: float = 0.2) -> int:
     dates = sorted(d for d in tg.game_date.unique() if FIRST <= d <= LAST)
     path = settings.RAW_DIR / "results_history.parquet"
     have = pd.read_parquet(path) if path.exists() else pd.DataFrame(columns=COLS)
+    if not set(COLS) <= set(have.columns):  # saved before the venue columns existed: fetch everything again
+        have = pd.DataFrame(columns=COLS)
     done = set(have.game_date)
     todo = [d for d in dates if d not in done]
     kw = {"get": get} if get else {}
@@ -33,7 +35,12 @@ def run(out: str, get=None, sleep=time.sleep, pause: float = 0.2) -> int:
         pd.concat(parts, ignore_index=True).to_parquet(path)
 
     for i, d in enumerate(todo, 1):
-        df = parse_scores(fetch_json(f"/score/{d}", sleep=sleep, **kw))
+        js = fetch_json(f"/score/{d}", sleep=sleep, **kw)
+        df = parse_scores(js)
+        extra = pd.DataFrame([{"game_id": g["id"], "neutral_site": bool(g.get("neutralSite", False)),
+                               "venue": (g.get("venue") or {}).get("default", ""), "venue_tz": g.get("venueTimezone", "")}
+                              for g in js.get("games", [])], columns=["game_id", "neutral_site", "venue", "venue_tz"])
+        df = df.merge(extra, on="game_id", how="left")
         # regular season = digits 5-6 of the 10-digit id are "02"
         parts.append(df[df.game_id.astype(str).str[4:6] == "02"][COLS])
         if i % 100 == 0:
