@@ -319,3 +319,15 @@ fitted numbers come from the fit_latergame study and are logged when it runs).**
 - If the bar is missed: no further tuning on these numbers; the gap is recorded and Phase 3 grades moneylines only,
   with puck lines and totals marked as known-biased (Ryne's fallback option).
 - Undo: revert the simulator change; D39 settings are unchanged either way.
+- **Outcome 2026-12-04: bar MISSED; fallback applied.** With pulls kept until the score changes (branch `sim-realism`,
+  commit a038e87, not merged), the tuning seasons gave overtime 20.0% (real 22.6%, miss), late empty-net goal 22.7%
+  (real 27.4%, miss, and worse than before), average total 5.81 (real 5.89, pass). Judged on a 1,000-simulation run on
+  the real data; the gaps are far larger than run-to-run noise, so the 10,000-simulation run would not change the
+  verdict and was not run (it would also overwrite the Phase 2 predictions on Drive).
+- Why it got worse (reasoning, not tuning): the start-a-pull chance was built from "share of the minute the net is
+  empty", which assumes no goal happens in the last 5 minutes; after a goal, a newly trailing team almost never
+  re-pulls, so fewer empty nets. The overtime gap barely moved, so it has another cause.
+- In effect now: the Phase 2 simulator (independent pull each minute) stays. Phase 3 grades moneylines (win chance);
+  overtime chance, puck lines and totals are marked known-biased (overtime ~2.5 points low, late empty-net games ~2.5
+  points low on the tuning seasons). A redesign is a separate future decision with its own bar written in advance,
+  and must say that the 2015-2022 realism numbers have already been seen.

@@ -33,7 +33,7 @@ None yet.
     engine and its own design conversation before the spring playoffs.
 14. **Closing-line snapshots stopped (open, before the betting phase):** the old 6 PM Apps Script's daily files in
     "Hockey Data" end on 2026-11-05. CLV needs closing lines: fix the script or replace it with a GitHub job (phase 5).
-15. **Simulator realism (decision pending with Ryne):** overtime share runs about 1.5-2.5 points low (tuning 20.1% vs
+15. **Simulator realism (decided D41: fix attempt missed its bar; fallback in effect — Phase 3 grades moneylines only, overtime/puck line/totals known-biased; redesign = future decision):** overtime share runs about 1.5-2.5 points low (tuning 20.1% vs
     22.6% real) and games with an empty-net goal run low (25% vs 27-32% real, same definition). Empty-net goals drift
     0.150 -> 0.179 per team-game from the tuning to the check seasons. One suspect: the pulled goalie is redrawn each
     minute instead of staying pulled. Affects p_ot, puck line and totals near a tie; win chance is fine.
