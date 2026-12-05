@@ -73,21 +73,58 @@ def _from_x(x, base: RatingParams) -> RatingParams:
     return replace(base, **{name: float(f[kind](v)) for (name, kind), v in zip(SETTINGS, x)})
 
 
-def optimise(games, team_games, goalie_games, start: RatingParams, maxiter=400):
+PENALTY = 10.0   # what the search is told when a trial setting gives a broken (NaN/inf) log loss
+STEP = {"log": 0.3, "logit": 0.3, "none": 0.02}   # first step per setting in search space, so small ones still move
+
+
+class _OutOfTime(Exception):
+    """Raised from inside the objective when the time budget is used up."""
+
+
+def _simplex(x0: np.ndarray) -> np.ndarray:
+    """Starting shape for Nelder-Mead: the start point plus one point per setting, moved by a sensible step."""
+    pts = [x0] + [x0 + np.eye(len(x0))[i] * STEP[kind] for i, (_, kind) in enumerate(SETTINGS)]
+    return np.array(pts)
+
+
+def optimise(games, team_games, goalie_games, start: RatingParams, maxiter=400, deadline=None, log_path=None,
+             progress_every=25):
     """Nelder-Mead on tuning log loss. The objective only ever holds tuning games and history up to 2022:
-    check seasons are not reachable from inside it. Returns (best params, list of every setting tried)."""
+    check seasons are not reachable from inside it. A broken trial scores PENALTY (recorded as such). Stops when
+    time.time() passes `deadline`; every trial is appended to `log_path` as it happens.
+    Returns (best params, list of every setting tried, stopped_on_budget)."""
     tune = games[games.season.between(TUNE_FIRST, TUNE_LAST)]
     tg, gg = team_games[team_games.season <= TUNE_LAST], goalie_games[goalie_games.season <= TUNE_LAST]
-    search = []
+    search, best = [], {"x": _to_x(start), "ll": np.inf}
 
     def objective(x):
+        if search and deadline is not None and time.time() > deadline:  # always try the start point once
+            raise _OutOfTime
         p = _from_x(x, start)
-        ll = log_loss(expected_goals(tune, tg, gg, p))
-        search.append({**{n: getattr(p, n) for n, _ in SETTINGS}, "tuning_log_loss": ll})
+        try:
+            ll = log_loss(expected_goals(tune, tg, gg, p))
+        except ValueError:
+            ll = np.nan
+        if not np.isfinite(ll):
+            ll = PENALTY
+        row = {**{n: getattr(p, n) for n, _ in SETTINGS}, "tuning_log_loss": ll}
+        search.append(row)
+        if log_path is not None:
+            pd.DataFrame([row]).to_csv(log_path, mode="a", header=len(search) == 1, index=False)
+        if len(search) % progress_every == 0:
+            print(f"tune_ratings: {len(search)} settings tried, best tuning log loss {min(best['ll'], ll):.5f}",
+                  flush=True)
+        if ll < best["ll"]:
+            best["x"], best["ll"] = np.array(x, dtype=float), ll
         return ll
 
-    res = minimize(objective, _to_x(start), method="Nelder-Mead", options={"maxiter": maxiter})
-    return _from_x(res.x, start), search
+    x0 = _to_x(start)
+    try:
+        res = minimize(objective, x0, method="Nelder-Mead",
+                       options={"maxiter": maxiter, "initial_simplex": _simplex(x0)})
+        return _from_x(res.x, start), search, False
+    except _OutOfTime:
+        return _from_x(best["x"], start), search, True
 
 
 def load_inputs():
@@ -124,7 +161,7 @@ def _words(b: RatingParams, a: RatingParams) -> list:
         f"- Crossing 2+ time zones: own scoring x{np.exp(b.tz_jump):.3f} -> x{np.exp(a.tz_jump):.3f}."]
 
 
-def run(out: str, maxiter: int = 400) -> int:
+def run(out: str, maxiter: int = 400, budget_min: float = 90.0) -> int:
     folder = results_dir(out)
     t0 = time.time()
     games, tg, gg = load_inputs()
@@ -134,7 +171,11 @@ def run(out: str, maxiter: int = 400) -> int:
     ll_start = score(games, tg, gg, start, TUNE_FIRST, TUNE_LAST)
     t1 = time.time()
     one_pass = t1 - t_pass
-    best, search = optimise(games, tg, gg, start, maxiter)
+    # stop the search early enough to leave time for the keep/drop and check scoring (about 10 passes)
+    deadline = t0 + budget_min * 60 - 10 * one_pass
+    log_path = folder / "search.csv"
+    log_path.unlink(missing_ok=True)
+    best, search, out_of_time = optimise(games, tg, gg, start, maxiter, deadline, log_path)
     search_secs = time.time() - t1
     ll_best = score(games, tg, gg, best, TUNE_FIRST, TUNE_LAST)
 
@@ -153,7 +194,6 @@ def run(out: str, maxiter: int = 400) -> int:
 
     rate = float(tune_g.home_win.astype(bool).mean())
     base_ll = float(-(rate * np.log(rate) + (1 - rate) * np.log(1 - rate)))
-    pd.DataFrame(search).to_csv(folder / "search.csv", index=False)
     kd.to_csv(folder / "keep_drop.csv", index=False)
     (folder / "best_params.json").write_text(json.dumps(final.to_dict(), indent=2) + "\n")
     lines = [
@@ -162,6 +202,8 @@ def run(out: str, maxiter: int = 400) -> int:
         f"- Baseline for scale: always predicting the tuning home-win rate ({rate:.1%}) gives {base_ll:.4f}.",
         f"- Tuning log loss: {ll_start:.4f} at the starting settings -> {ll_best:.4f} at the best settings "
         f"({len(search)} settings tried, up to {maxiter} search steps).",
+        (f"- The search stopped on the time budget of {budget_min:g} minutes; the best setting found so far is used." if out_of_time
+         else "- The search finished by itself, inside the time budget."),
         f"- Check seasons (scored once, after the settings were chosen): {check_with:.4f} with all four "
         f"adjustments; {check_final:.4f} with the adjustments that were kept.", "",
         "## Settings, before -> after", *_words(start, best), "",
@@ -184,5 +226,6 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--out", required=True)
     p.add_argument("--maxiter", type=int, default=400)
+    p.add_argument("--budget-min", type=float, default=90.0, help="minutes of wall clock before the search stops")
     a = p.parse_args()
-    sys.exit(run(a.out, a.maxiter))
+    sys.exit(run(a.out, a.maxiter, a.budget_min))

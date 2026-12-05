@@ -60,7 +60,7 @@ def test_check_seasons_scored_after_choice(monkeypatch):
         return real(g, t, k, p, unlock_locked)
 
     monkeypatch.setattr(tr, "expected_goals", spy)
-    best, search = tr.optimise(games, tg, gg, RatingParams.load(DEFAULT_PARAMS_PATH), maxiter=3)
+    best, search, _ = tr.optimise(games, tg, gg, RatingParams.load(DEFAULT_PARAMS_PATH), maxiter=3)
     assert seen and max(max(s) for s in seen) <= tr.TUNE_LAST       # no check-season row reached the optimizer
     assert len(search) == len(seen)
     seen.clear()
@@ -79,3 +79,36 @@ def test_end_to_end_writes_four_files(tmp_path, monkeypatch):
     best = json.loads((tmp_path / "best_params.json").read_text())
     assert set(best["use"]) == set(kd.adjustment[kd.keep])
     assert "log loss" in (tmp_path / "report.md").read_text()
+
+
+def test_nan_in_search_gets_penalty_and_is_recorded(monkeypatch):
+    games, tg, gg = league_with_wins()
+    real, calls = tr.expected_goals, []
+
+    def nan_second(g, t, k, p, unlock_locked=False):
+        out = real(g, t, k, p, unlock_locked)
+        calls.append(1)
+        if len(calls) == 2:
+            out["home_xg"] = np.nan
+        return out
+
+    monkeypatch.setattr(tr, "expected_goals", nan_second)
+    best, search, _ = tr.optimise(games, tg, gg, RatingParams.load(DEFAULT_PARAMS_PATH), maxiter=3)
+    assert search[1]["tuning_log_loss"] == tr.PENALTY
+    assert tr.score(games, tg, gg, best, tr.TUNE_FIRST, tr.TUNE_LAST) < 1   # final scoring is strict again
+
+
+def test_budget_stop_still_finishes_and_search_csv_is_incremental(tmp_path, monkeypatch):
+    games, tg, gg = league_with_wins()
+    monkeypatch.setattr(tr, "load_inputs", lambda: (games, tg, gg))
+    assert tr.run(str(tmp_path), maxiter=400, budget_min=0.0005) == 0
+    for f in ["report.md", "search.csv", "keep_drop.csv", "best_params.json"]:
+        assert (tmp_path / f).exists()
+    assert "stopped on the time budget" in (tmp_path / "report.md").read_text()
+    assert len(pd.read_csv(tmp_path / "search.csv")) >= 1
+
+
+def test_initial_simplex_has_a_step_for_every_setting():
+    x0 = tr._to_x(RatingParams.load(DEFAULT_PARAMS_PATH))
+    s = tr._simplex(x0)
+    assert s.shape == (10, 9) and (s[1:] != x0).sum() == 9
