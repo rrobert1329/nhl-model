@@ -62,7 +62,8 @@ Goalie and odds inputs: not built yet (phases 4-5). The engine (phase 2) is buil
 4. The ratings count empty-net goals, and the simulator adds its own. So `remove_en` first takes the average
    empty-net amount (`en_offset` in `nhl/params/sim.json`) off each side's expected goals.
 5. `nhl/engine/simulate.py` plays the game **minute by minute** thousands of times (pulled goalies, score effects,
-   overtime, shootout). Its late-game numbers are in `nhl/params/sim.json`.
+   overtime, shootout; a pulled goalie stays out until the score changes, D41). Its late-game numbers are in
+   `nhl/params/sim.json`.
 6. Outputs per game: the chance of every final score (0 to 10+ goals each), home win, overtime, puck line and an
    empty-net goal.
 7. `scripts/studies/history_run.py` runs this for every game 2015-2024 and writes `history_predictions.parquet`

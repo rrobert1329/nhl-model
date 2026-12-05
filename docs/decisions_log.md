@@ -264,6 +264,7 @@ fitted numbers come from the fit_latergame study and are logged when it runs).**
   the end). Measured as the share of that minute the trailing team's net was empty. While out, the trailing team's
   rate is x `en_goal_for_mult` and the leader's x `en_goal_against_mult`, each measured as goals while the net was
   empty / goals expected at the normal rate x score effect. Down 4 or more: no pull.
+  Replaced by D41: a pulled goalie now stays out until any goal; `pull_share` is turned into a chance of starting a pull.
 - **Time in each state** is not recorded; only shots and goals are. Each gap between two shots is split in half:
   the first half takes the empty-net state seen at the earlier shot, the second half the state at the later shot.
   The score is exact (it changes only at goals). Why: no guess about when in the gap a goalie left.

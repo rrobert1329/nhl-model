@@ -100,3 +100,58 @@ def test_regulation_goals_not_lost():
 def test_remove_en():
     out = remove_en(np.array([3.0, 0.6, 0.2]), SIM)
     assert np.allclose(out, [2.85, 0.5, 0.5])
+
+
+# --- D41: a pulled goalie stays out until the score changes -------------------------------------------------------
+from nhl.engine.simulate import _regulation  # noqa: E402
+
+
+def _share(rows):
+    """pull_share from {deficit: [share at 5 left, 4, 3, 2, 1]}; missing deficits never pull."""
+    return {d: {str(m): v for m, v in zip(range(5, 0, -1), rows.get(d, [0.0] * 5))} for d in ("1", "2", "3")}
+
+
+def _late(sim, lam_h, lam_a, home_lead, n_sims=100_000, seed=21):
+    """Play only the last 5 minutes from a set score; returns the log: (minutes_left, home, away, out) per minute."""
+    log = []
+    hg = np.full((1, n_sims), home_lead, np.int16)
+    ag = np.zeros((1, n_sims), np.int16)
+    _regulation(np.array([[lam_h]]), np.array([[lam_a]]), sim, np.random.default_rng(seed), hg, ag,
+                first_minute=55, log=log)
+    return log
+
+
+def test_pulled_goalie_stays_out_without_a_goal():
+    sim = dict(SIM, pull_share=_share({"1": [0.5] * 5}))
+    log = _late(sim, 0.0, 0.0, home_lead=1)
+    out5, out1 = log[0][3][0], log[-1][3][0]
+    assert abs(out1.mean() - 0.5) < 0.01  # not more than the share
+    assert np.array_equal(out5, out1)     # same sims out all window: nobody re-drawn
+
+
+def test_empty_net_share_matches_pull_share_without_goals():
+    share = [0.0, 0.1, 0.4, 0.7, 0.9]  # 5 left .. 1 left
+    log = _late(dict(SIM, pull_share=_share({"1": share})), 0.0, 0.0, home_lead=1)
+    assert [r[0] for r in log] == [5, 4, 3, 2, 1]
+    assert np.allclose([r[3].mean() for r in log], share, atol=0.01)
+
+
+def test_goal_puts_goalie_back_in_unless_a_new_pull_starts():
+    # Away trails by 2 and pulls at 5 left (start 0.5). Down 1 never pulls; down 3 pulls for sure from 4 left.
+    sim = dict(SIM, pull_share=_share({"2": [0.5] * 5, "3": [0.0, 1.0, 1.0, 1.0, 1.0]}))
+    log = _late(sim, 0.05, 0.05, home_lead=2)
+    (_, h5, a5, out5), (_, h4, a4, out4) = log[0], log[1]
+    goal = (h4 + a4) > (h5 + a5)
+    away_scored_only = out5 & (a4 == a5 + 1) & (h4 == h5)  # now down 1: back in, no new pull
+    home_scored_only = out5 & (h4 == h5 + 1) & (a4 == a5)  # now down 3: back in, new pull starts
+    assert away_scored_only.sum() > 50 and home_scored_only.sum() > 50
+    assert not out4[away_scored_only].any()
+    assert out4[home_scored_only].all()
+    # No goal: still out.
+    assert out4[out5 & ~goal].all()
+
+
+def test_tied_or_leading_team_never_has_goalie_out():
+    sim = dict(SIM, pull_share=_share({"1": [1.0] * 5, "2": [1.0] * 5, "3": [1.0] * 5}))
+    for _, h, a, out in _late(sim, 0.1, 0.1, home_lead=1):
+        assert not out[h == a].any()
