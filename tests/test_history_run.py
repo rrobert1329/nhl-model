@@ -84,3 +84,29 @@ def test_end_to_end(tmp_path, monkeypatch):
         assert df.model_version.notna().all()
     text = (tmp_path / "out" / "report.md").read_text()
     assert "Tuning seasons" in text and "Check seasons" in text and "empty-net" in text.lower()
+
+
+def test_chunk_size_keeps_order_and_columns():
+    games, tg, gg = league()
+    p = RatingParams.load(DEFAULT_PARAMS_PATH)
+    a = hr.predict(games, tg, gg, p, SIM, n_sims=3000, seed=7, chunk=10)
+    b = hr.predict(games, tg, gg, p, SIM, n_sims=3000, seed=7, chunk=10_000)
+    assert (a.game_id.to_numpy() == b.game_id.to_numpy()).all()
+    np.testing.assert_array_equal(a.home_xg, b.home_xg)
+    np.testing.assert_allclose(a.p_home_win, b.p_home_win, atol=0.06)  # different random draws, same game
+    np.testing.assert_allclose(a.home_xg_sim, np.maximum(a.home_xg - SIM["en_offset"], 0.5))
+    np.testing.assert_allclose(a.away_xg_sim, np.maximum(a.away_xg - SIM["en_offset"], 0.5))
+
+
+def test_nan_xg_refused(monkeypatch):
+    games, tg, gg = league()
+    real = hr.expected_goals
+
+    def bad(*a, **k):
+        x = real(*a, **k)
+        x.loc[x.index[0], "home_xg"] = np.nan
+        return x
+
+    monkeypatch.setattr(hr, "expected_goals", bad)
+    with pytest.raises(ValueError, match="no expected goals"):
+        hr.predict(games, tg, gg, RatingParams.load(DEFAULT_PARAMS_PATH), SIM, n_sims=20, seed=1)

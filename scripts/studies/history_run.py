@@ -55,17 +55,23 @@ def load_inputs():
 
 
 def predict(games, tg, gg, params, sim, n_sims, seed, chunk=1000) -> pd.DataFrame:
-    """One row per game of seasons 2015-2024: expected goals (from the ratings), then simulated chances.
-    Empty-net goals are taken off the expected goals before simulating (the simulator adds its own, D38)."""
+    """One row per game of seasons 2015-2024: expected goals, then simulated chances.
+    home_xg / away_xg = the ratings' expected goals per 60, empty-net goals INCLUDED (use these for totals).
+    home_xg_sim / away_xg_sim = those minus the empty-net offset (floor 0.5): what the simulator was actually fed,
+    because it adds its own empty-net goals (D38)."""
     refuse_locked(games)
     g = games[games.season.between(TUNE_FIRST, CHECK_LAST)]
     xg = expected_goals(g, tg, gg, params).reset_index(drop=True)
     cols = ["game_id", "season", "game_date", "home", "away", "home_xg", "away_xg"]
     out = xg[cols].copy()
+    bad = out[out.home_xg.isna() | out.away_xg.isna()]
+    if len(bad):
+        raise ValueError(f"{len(bad)} games have no expected goals (examples: {list(bad.game_id[:5])})")
+    out["home_xg_sim"], out["away_xg_sim"] = remove_en(out.home_xg, sim), remove_en(out.away_xg, sim)
     parts = []
     for i, start in enumerate(range(0, len(out), chunk)):
         s = slice(start, start + chunk)
-        r = simulate(remove_en(out.home_xg[s], sim), remove_en(out.away_xg[s], sim), sim, n_sims, seed + i)
+        r = simulate(out.home_xg_sim[s], out.away_xg_sim[s], sim, n_sims, seed + i)
         parts.append(pd.DataFrame({
             "p_home_win": r.p_home_win, "p_ot": r.p_ot, "p_home_cover_minus_1_5": r.p_home_cover_minus_1_5,
             "p_away_cover_plus_1_5": r.p_away_cover_plus_1_5, "p_en_goal": r.p_en_goal}, index=out.index[s]
@@ -104,7 +110,7 @@ def _section(title, d, base_rate, sim, shots_en):
     ot_real = d.went_ot.astype(float).mean()
     so_real = (d.last_period == "SO").mean()
     # shootout chance = reaches OT x no goal in the 5 OT minutes (same rule the simulator uses)
-    hx, ax = remove_en(d.home_xg, sim) / 60, remove_en(d.away_xg, sim) / 60
+    hx, ax = d.home_xg_sim / 60, d.away_xg_sim / 60
     so_sim = float((d.p_ot * np.exp(-5 * (hx + ax) * sim["ot_goal_rate"])).mean())
     real, simt = total_goals_table(d)
     cal = calibration_table(d.p_home_win, y)
@@ -142,6 +148,8 @@ def build_report(pred, games, shots, sim, sims) -> str:
             f"Every regular-season game 2015-16 to 2024-25 was predicted using only earlier games, then simulated "
             f"{sims:,} times minute by minute. No 2025-26 game is in this file. Empty-net offset used: "
             f"{sim['en_offset']} goals per team per 60 (taken off each side's expected goals first, D38). "
+            f"In the file, home_xg / away_xg are the ratings' expected goals (empty-net goals included); "
+            f"home_xg_sim / away_xg_sim are what the simulator was fed (minus the offset). "
             f"Model version: {model_version()}.", ""]
     return "\n".join(head + _section("Tuning seasons (2015-2022)", tune, base, sim, en_games)
                      + _section("Check seasons (2023-2024)", d[d.season >= CHECK_FIRST], base, sim, en_games))
