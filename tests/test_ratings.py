@@ -9,7 +9,11 @@ import pytest
 
 from nhl.engine.ratings import DEFAULT_PARAMS_PATH, RatingParams, expected_goals
 
-NO_ADJ = replace(RatingParams.load(DEFAULT_PARAMS_PATH), use=frozenset())
+# Fixed test settings, so exact-number tests do not move when the tuned file changes.
+START = dict(half_life_games=30, carryover=0.5, prior_games=10, xg_weight=0.7, goalie_prior_xga=60,
+             home_ice=0.05, b2b=-0.05, travel_per_1000mi=-0.01, tz_jump=-0.02,
+             use=["home", "b2b", "travel", "tz"])
+NO_ADJ = RatingParams(**{**START, "use": frozenset()})
 
 
 def build(rows):
@@ -143,10 +147,12 @@ def test_carryover_pulls_toward_league_average():
 # ---------- goalies ----------
 
 def test_goalie_without_history_is_average():
+    p = RatingParams(half_life_games=30, carryover=0.5, prior_games=10, xg_weight=0.7, goalie_prior_xga=60,
+                     home_ice=0.05, b2b=-0.05, travel_per_1000mi=-0.01, tz_jump=-0.02, use=frozenset())
     hot = [dict(d=day(i), home="TOR", away="MTL", hg=2, ag=1, hxg=3, axg=3, hs=7, as_=8) for i in range(6)]
-    base = xg_of(*build(hot + [dict(d=day(10), home="SEA", away="MTL", hg=0, ag=0)]), gid=1006)
-    new_goalie = xg_of(*build(hot + [dict(d=day(10), home="SEA", away="MTL", hg=0, ag=0, as_=99)]), gid=1006)
-    hot_goalie = xg_of(*build(hot + [dict(d=day(10), home="SEA", away="MTL", hg=0, ag=0, as_=8)]), gid=1006)
+    base = xg_of(*build(hot + [dict(d=day(10), home="SEA", away="MTL", hg=0, ag=0)]), gid=1006, params=p)
+    new_goalie = xg_of(*build(hot + [dict(d=day(10), home="SEA", away="MTL", hg=0, ag=0, as_=99)]), gid=1006, params=p)
+    hot_goalie = xg_of(*build(hot + [dict(d=day(10), home="SEA", away="MTL", hg=0, ag=0, as_=8)]), gid=1006, params=p)
     assert np.allclose(base, new_goalie)
     # goalie 8 saved 1 goal on 3 expected in each of 6 games (older games fade): quality = saved / (expected + 60)
     w = sum(0.5 ** (k / 30) for k in range(6))
@@ -203,11 +209,18 @@ def test_missing_rest_and_travel_count_as_none():
 # ---------- params ----------
 
 def test_params_load_and_roundtrip(tmp_path):
-    p = RatingParams.load(DEFAULT_PARAMS_PATH)
-    assert p.half_life_games == 30 and p.goalie_prior_xga == 60 and p.use == frozenset({"home", "b2b", "travel", "tz"})
     f = tmp_path / "p.json"
-    f.write_text(json.dumps(p.to_dict()))
-    assert RatingParams.load(f) == p
+    f.write_text(json.dumps(START))
+    p = RatingParams.load(f)
+    assert p.half_life_games == 30 and p.goalie_prior_xga == 60 and p.use == frozenset({"home", "b2b", "travel", "tz"})
+    f2 = tmp_path / "roundtrip.json"
+    f2.write_text(json.dumps(p.to_dict()))
+    assert RatingParams.load(f2) == p
+
+
+def test_tuned_params_file_loads():
+    p = RatingParams.load(DEFAULT_PARAMS_PATH)
+    assert p.use <= {"home", "b2b", "travel", "tz"}
 
 
 # ---------- speed ----------
