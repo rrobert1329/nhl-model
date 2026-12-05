@@ -274,3 +274,15 @@ fitted numbers come from the fit_latergame study and are logged when it runs).**
 - **Tuning seasons only.** The fit refuses any row outside 2015-2022 (D21); the study never loads 2023+.
 - Key name: the plan's `pull_rate` is called `pull_share` (it is a share of time, not a rate).
 - Undo: change the rules in `nhl/engine/latergame.py` / `nhl/engine/simulate.py`.
+
+**D39. 2026-12-04 - Late-game settings fitted from real shot data (study fit_latergame, run on GitHub; Claude's call within D26/D29).**
+- Fitted on tuning seasons 2015-16 to 2022-23 (9,575 games); saved in `nhl/params/sim.json`.
+- Score effects: a team trailing by 1-3 scores 3-8% faster than its own normal rate, a tied or leading team 0-4% slower
+  (scaled so the average is exactly normal).
+- Pulled goalie, trailing by 1: net empty about 19% of the minute with 3 minutes left, 66% with 2 left, 88% in the last
+  minute. Trailing by 2: pulls start earlier (54% with 3 left). While the net is empty the trailing team scores 2.1x
+  faster and the leading team 6.0x faster than normal.
+- 3-on-3 overtime: goals come 2.3x as fast as in regulation. Home teams win 51.3% of shootouts.
+- Empty-net offset: 0.150 empty-net goals per team per game, taken off each side before simulating (D38).
+- Sanity: real games reaching overtime 22.6%; rough equal-teams simulation 20.7%.
+- Undo: rerun the study and replace `nhl/params/sim.json`.
