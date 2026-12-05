@@ -231,3 +231,13 @@ downloads; its odds cover only ~100 games of 2026-27; its model outputs belong t
 - The report now lists, for every season (passing too), the number of disagreeing games and the 5 largest per-team
   differences, so one badly wrong game stays visible.
 - Undo: set `max_bad` back to 0.01 in `nhl/ingest/shots.py` (`check_goal_counts`).
+
+**D37. 2026-12-04 - How the game table is built (Claude's call, Task 3).**
+- Rows: every regular-season game of 2008-2024 (never 2025+). 2015-2024 take final score, REG/OT/SO and the neutral
+  flag from the NHL score feed (a 2015+ game missing there stops the build). 2008-2014 are warm-up only: no OT flag,
+  no starters, never neutral.
+- Starter = the goalie who faced the opponent's first non-empty-net shot (slim shots, 2015+).
+- Travel = straight-line miles from the team's previous game venue (home team's city, or the neutral venue). Time-zone
+  jump = UTC offsets on the two game dates differ by 2 hours or more. First game of a season: rest 7, no travel.
+- City-level coordinates in `nhl/engine/arenas.py`; an unknown neutral venue name stops the build, and we add it.
+- Undo: change the rules in `nhl/engine/games.py`.
