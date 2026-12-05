@@ -6,7 +6,8 @@ Layers: **Process**, **Toolbox**, **Proof**, **Model** (fixed in a version branc
 ## Open items
 
 1. **Phase 1:** repo, playbook skeleton and data pipeline (MoneyPuck history, NHL API schedule/results, data checks).
-2. **Phase 2:** ratings and simulator, fit on 2008-2025, tested on held-out seasons.
+2. **DONE 2026-12-04: Phase 2** ratings and simulator: engine, tuned settings (D40), late-game fit (D39), history run
+   2015-2024 with 10,000 simulations on Drive `work/history_predictions.parquet`.
 3. **Phase 3:** accuracy backtest against simple baselines (no odds needed).
 4. **Phase 4:** goalie and lineup feed, with reliability tracking.
 5. **Phase 5:** daily card, odds snapshots, bet log, CLV; paper-only for about 2 weeks, then live.
@@ -32,3 +33,8 @@ None yet.
     engine and its own design conversation before the spring playoffs.
 14. **Closing-line snapshots stopped (open, before the betting phase):** the old 6 PM Apps Script's daily files in
     "Hockey Data" end on 2026-11-05. CLV needs closing lines: fix the script or replace it with a GitHub job (phase 5).
+15. **Simulator realism (decision pending with Ryne):** overtime share runs about 1.5-2.5 points low (tuning 20.1% vs
+    22.6% real) and games with an empty-net goal run low (25% vs 27-32% real, same definition). Empty-net goals drift
+    0.150 -> 0.179 per team-game from the tuning to the check seasons. One suspect: the pulled goalie is redrawn each
+    minute instead of staying pulled. Affects p_ot, puck line and totals near a tie; win chance is fine.
+16. **Next: Phase 3:** grade the history predictions (accuracy test vs baselines; locked 2025-26 scored once).

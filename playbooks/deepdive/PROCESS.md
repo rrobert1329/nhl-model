@@ -52,9 +52,12 @@ Goalie and odds inputs: not built yet (phases 4-5). The engine (phase 2) is buil
 ### How the engine works
 
 1. `nhl/engine/games.py` builds the **game table**: one row per regular-season game with the final score, rest days,
-   back-to-backs, travel, time-zone jumps and the starting goalies.
-2. `nhl/engine/ratings.py` turns that table into **ratings** for every team (attack and defence) and goalie. A game
-   is rated using only games played on earlier dates. Settings live in `nhl/params/ratings.json`.
+   back-to-backs, travel, time-zone jumps and the starting goalies. It supplies the schedule, the conditions (home,
+   back-to-back, neutral site) and the starters.
+2. `nhl/engine/ratings.py` builds the **ratings** (attack and defence for every team, and every goalie) from
+   `team_games` and `goalie_games`, the per-team and per-goalie results of each game. The game table does not feed
+   the ratings numbers; it says who plays, where and on what rest. A game is rated using only games played on
+   earlier dates. Settings live in `nhl/params/ratings.json`.
 3. The ratings give each side's **expected goals per 60 minutes** for a game.
 4. The ratings count empty-net goals, and the simulator adds its own. So `remove_en` first takes the average
    empty-net amount (`en_offset` in `nhl/params/sim.json`) off each side's expected goals.

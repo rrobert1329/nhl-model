@@ -195,6 +195,11 @@ downloads; its odds cover only ~100 games of 2026-27; its model outputs belong t
   pattern. Those games use a league-average goalie (no BLOCK, D33's warning covers them).
 - Not yet confirmed: whether MoneyPuck's team goals include the shootout-deciding goal (no shootout that day). The
   game table therefore takes final results and REG/OT/SO from the NHL schedule (`fetch_results` study).
+- Answered 2026-12-04 by the history-run review: MoneyPuck team goals EXCLUDE the shootout goal. In all 903 shootout
+  games 2015-2024 MoneyPuck's total is exactly 1 below the NHL feed; REG and OT games match. So the ratings never
+  count shootout goals.
+- Suspended game 2019020876 (ANA-STL): MoneyPuck holds only its first 20 minutes (1-1); the NHL feed has the replayed
+  final, 2-4. Harmless: a single game.
 
 **D35. 2026-12-04 - How the ratings are built (Claude's call, Task 4; the tuning task picks the numbers).**
 - **Per 60 minutes.** Each team-game is scaled by 3600 / its ice time. Why: overtime games would otherwise look like
@@ -295,3 +300,8 @@ fitted numbers come from the fit_latergame study and are logged when it runs).**
   (switching them off changed tuning log loss by under 0.00001). Their code stays, switched off.
 - Log loss: baseline 0.690; tuning 0.6696 -> 0.6654; check seasons 2023-24/2024-25 0.6610 (scored once, after choosing).
 - Undo: rerun the study and replace `nhl/params/ratings.json`.
+- Back-to-back works on both sides (D35 rule): the tired team's scoring x0.941 and its opponent's scoring x1.063.
+- These log losses come from the fast Poisson formula used while tuning. The history-run report's numbers come from
+  the full simulator (tuning seasons 0.6655, check seasons 0.6610 at 10,000 simulations). Phase 3 quotes the history
+  report.
+- The check seasons were used once, by the D25 keep/drop rule, so they are not fully untouched. Phase 3 must say so.
