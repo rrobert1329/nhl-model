@@ -1,0 +1,187 @@
+"""Walk-forward team and goalie ratings, turned into each side's expected goals (per 60 minutes) for every game.
+"Walk-forward" means a game's numbers use only games played on EARLIER dates, never the same day or later.
+
+How it works, in plain words:
+- Attack: each team-game counts as xg_weight x shot quality (MoneyPuck's score/venue-adjusted expected goals for)
+  plus (1 - xg_weight) x actual goals for. A team's attack is the faded average of those numbers: the latest game
+  counts 1, a game `half_life_games` games ago counts 1/2, twice that long ago 1/4, and so on.
+- Defense: same idea with the "against" side, but the goals-against part has the goalies' luck taken out.
+  Tonight's starting goalie is applied on his own, so the defense must not also carry last month's goalie saves
+  (that would count the goalie twice). For each team-game we use the goals an AVERAGE goalie would have allowed
+  behind that defense: actual goals against + (expected goals the team's goalies faced - goals they let in).
+- Goalie quality: goals saved above expected per expected goal faced, faded the same way and shrunk toward 0 by
+  `goalie_prior_xga` pseudo expected-goals. A starter of quality q cuts the opposing team's expected goals by
+  (1 - q). An unknown or brand-new goalie counts as average (q = 0).
+- New season: each team starts from carryover x last season's final rating + (1 - carryover) x league average,
+  counted as `prior_games` pseudo-games (they fade like real games). A team with no history starts at league average.
+- League average: the same kind of faded average over every team-game in the league (fades about one half-life
+  per `half_life_games` league rounds).
+- Expected goals for a side = league goals x (attack / league attack) x (opponent defense / league defense)
+  x opposing-goalie factor x adjustments (home ice, back-to-back, travel, time-zone jump), each multiplying the
+  team's own expected goals by exp(c) and its opponent's by exp(-c).
+All rates are per 60 minutes (each team-game is scaled by 3600 / its ice time, so overtime games are not inflated).
+"""
+import json
+from dataclasses import asdict, dataclass
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+DEFAULT_PARAMS_PATH = Path(__file__).resolve().parents[1] / "params" / "ratings.json"
+LOCKED_FROM = 2025      # D21: season 2025-26 is locked
+ADJUSTMENTS = frozenset({"home", "b2b", "travel", "tz"})
+# shortcut: the league average fades one half-life per half_life_games x 32 team-games (32 = today's team count);
+# with 30-31 teams in early seasons it fades a few percent slower. Upgrade only if tuning shows it matters.
+LEAGUE_TEAMS = 32
+
+
+@dataclass(frozen=True)
+class RatingParams:
+    """The knobs of the rating method. Defaults live in nhl/params/ratings.json; the tuning task chooses them."""
+    half_life_games: float
+    carryover: float
+    prior_games: float
+    xg_weight: float
+    goalie_prior_xga: float
+    home_ice: float
+    b2b: float
+    travel_per_1000mi: float
+    tz_jump: float
+    use: frozenset
+
+    def __post_init__(self):
+        object.__setattr__(self, "use", frozenset(self.use))
+        if not self.use <= ADJUSTMENTS:
+            raise ValueError(f"unknown adjustments in use: {sorted(self.use - ADJUSTMENTS)}")
+
+    @classmethod
+    def load(cls, path=DEFAULT_PARAMS_PATH) -> "RatingParams":
+        return cls(**json.loads(Path(path).read_text()))
+
+    def to_dict(self) -> dict:
+        d = asdict(self)
+        d["use"] = sorted(self.use)
+        return d
+
+
+def _team_game_values(team_games: pd.DataFrame, goalie_games: pd.DataFrame, w: float):
+    """Regular-season team-games with attack, defense and goals per 60 minutes, plus the regular-season goalie rows."""
+    playoff = team_games.playoff.astype(bool)
+    tg = team_games[~playoff]
+    gg = goalie_games[~goalie_games.game_id.isin(team_games.game_id[playoff]) & goalie_games.goalie_id.notna()]
+    luck = (gg.xg_against - gg.goals_against).groupby([gg.game_id, gg.team]).sum().rename("luck")
+    tg = tg.join(luck, on=["game_id", "team"])
+    ice = tg.ice_time_s.astype(float)
+    per60 = 3600.0 / ice.where(ice > 0, 3600.0).fillna(3600.0)
+    avg_goalie_ga = tg.goals_against + tg.luck.fillna(0.0)  # no goalie rows -> no correction
+    return pd.DataFrame({
+        "date": pd.to_datetime(tg.game_date).values, "season": tg.season.values, "team": tg.team.values,
+        "att": ((w * tg.sva_xg_for + (1 - w) * tg.goals_for) * per60).values,
+        "dfn": ((w * tg.sva_xg_against + (1 - w) * avg_goalie_ga) * per60).values,
+        "gf": (tg.goals_for * per60).values,
+    }), gg
+
+
+def _adjustment(games: pd.DataFrame, side: str, p: RatingParams) -> np.ndarray:
+    """The log-multiplier c each team earns from its own conditions (home ice, back-to-back, travel, time zones)."""
+    flag = lambda col: games[col].fillna(False).astype(bool).to_numpy()
+    c = np.zeros(len(games))
+    if "home" in p.use and side == "home":
+        c += np.where(flag("neutral"), 0.0, p.home_ice)
+    if "b2b" in p.use:
+        c += p.b2b * flag(f"{side}_b2b")
+    if "travel" in p.use:
+        c += p.travel_per_1000mi * games[f"{side}_travel_miles"].astype(float).fillna(0.0).to_numpy() / 1000
+    if "tz" in p.use:
+        c += p.tz_jump * flag(f"{side}_tz_jump")
+    return c
+
+
+def expected_goals(games: pd.DataFrame, team_games: pd.DataFrame, goalie_games: pd.DataFrame,
+                   params: RatingParams, unlock_locked: bool = False) -> pd.DataFrame:
+    """Return `games` with `home_xg`, `away_xg` added: each side's expected goals per 60 minutes, built only from
+    team and goalie games on dates strictly before the game's date. NaN only before any game has been played."""
+    if not unlock_locked and (games.season >= LOCKED_FROM).any():
+        raise ValueError(f"games from season {LOCKED_FROM} or later are locked (D21); pass unlock_locked=True")
+    p = params
+    tv, gg = _team_game_values(team_games, goalie_games, p.xg_weight)
+    g_date = pd.to_datetime(games.game_date).values
+    g_season, g_home, g_away = games.season.to_numpy(), games.home.to_numpy(), games.away.to_numpy()
+    starters = {s: games[f"{s}_starter_id"].astype(object).where(games[f"{s}_starter_id"].notna(), None).to_numpy()
+                for s in ("home", "away")}
+    gg_date = pd.to_datetime(gg.game_date).values
+    gg_id, gg_xga, gg_saved = gg.goalie_id.to_numpy(), gg.xg_against.to_numpy(float), \
+        (gg.xg_against - gg.goals_against).to_numpy(float)
+
+    decay = 0.5 ** (1.0 / p.half_life_games)   # one game older -> weight x decay
+    league_decay = decay ** (1.0 / LEAGUE_TEAMS)
+    teams = {}                       # team -> [season, attack sum, defense sum, weight sum]
+    goalies = {}                     # goalie id -> [saved-above-expected sum, expected-goals-faced sum]
+    lg = np.zeros(4)                 # league: attack, defense, goals, weight sums
+
+    def league():
+        return lg[:3] / lg[3] if lg[3] > 0 else np.full(3, np.nan)
+
+    def team_state(team, season):
+        """The team's running sums, starting a new season from the carry-over prior when needed."""
+        st = teams.get(team)
+        if st is not None and st[0] == season:
+            return st
+        L_att, L_def, _ = league()
+        if st is None or st[3] == 0:
+            prior = (L_att, L_def)
+        else:
+            c = p.carryover
+            prior = (c * st[1] / st[3] + (1 - c) * L_att, c * st[2] / st[3] + (1 - c) * L_def)
+        if np.isnan(L_att):          # before any league data there is nothing to lean on
+            st = teams[team] = [season, 0.0, 0.0, 0.0]
+        else:
+            st = teams[team] = [season, p.prior_games * prior[0], p.prior_games * prior[1], p.prior_games]
+        return st
+
+    def rating(team, season):
+        st = team_state(team, season)
+        L = league()
+        return (st[1] / st[3], st[2] / st[3]) if st[3] > 0 else (L[0], L[1])
+
+    def goalie_factor(gid):
+        if gid is None or gid not in goalies:
+            return 1.0
+        saved, faced = goalies[gid]
+        return 1.0 - saved / (faced + p.goalie_prior_xga)
+
+    by_date = lambda d: pd.Series(np.arange(len(d))).groupby(d).indices if len(d) else {}
+    g_idx, t_idx, k_idx = by_date(g_date), by_date(tv.date.values), by_date(gg_date)
+    home_xg, away_xg = np.full(len(games), np.nan), np.full(len(games), np.nan)
+    t_season, t_team = tv.season.to_numpy(), tv.team.to_numpy()
+    t_att, t_dfn, t_gf = tv.att.to_numpy(float), tv.dfn.to_numpy(float), tv.gf.to_numpy(float)
+
+    for d in sorted(set(g_idx) | set(t_idx) | set(k_idx)):
+        # 1) predict today's games from everything before today
+        for i in g_idx.get(d, ()):
+            L_att, L_def, L_goals = league()
+            h_att, h_def = rating(g_home[i], g_season[i])
+            a_att, a_def = rating(g_away[i], g_season[i])
+            home_xg[i] = L_goals * (h_att / L_att) * (a_def / L_def) * goalie_factor(starters["away"][i])
+            away_xg[i] = L_goals * (a_att / L_att) * (h_def / L_def) * goalie_factor(starters["home"][i])
+        # 2) then learn from today's results
+        for j in t_idx.get(d, ()):
+            st = team_state(t_team[j], t_season[j])
+            st[1] = st[1] * decay + t_att[j]
+            st[2] = st[2] * decay + t_dfn[j]
+            st[3] = st[3] * decay + 1.0
+        rows = t_idx.get(d, [])
+        if len(rows):
+            # today's team-games are equally old, so they count equally; older ones fade by today's league games
+            lg[:] = lg * league_decay ** len(rows) + [t_att[rows].sum(), t_dfn[rows].sum(), t_gf[rows].sum(), len(rows)]
+        for k in k_idx.get(d, ()):
+            s = goalies.setdefault(gg_id[k], [0.0, 0.0])
+            s[0] = s[0] * decay + gg_saved[k]
+            s[1] = s[1] * decay + gg_xga[k]
+
+    c_home, c_away = _adjustment(games, "home", p), _adjustment(games, "away", p)
+    out = games.copy()
+    out["home_xg"] = home_xg * np.exp(c_home - c_away)
+    out["away_xg"] = away_xg * np.exp(c_away - c_home)
+    return out

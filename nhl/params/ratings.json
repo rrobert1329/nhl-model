@@ -1,0 +1,12 @@
+{
+  "half_life_games": 30,
+  "carryover": 0.5,
+  "prior_games": 10,
+  "xg_weight": 0.7,
+  "goalie_prior_xga": 60,
+  "home_ice": 0.05,
+  "b2b": -0.05,
+  "travel_per_1000mi": -0.01,
+  "tz_jump": -0.02,
+  "use": ["home", "b2b", "travel", "tz"]
+}
