@@ -15,6 +15,7 @@ from nhl.engine.games import build_games, starters_from_shots
 from nhl.engine.ratings import DEFAULT_PARAMS_PATH, RatingParams, expected_goals
 from nhl.engine.simulate import MAX_GOALS, remove_en, simulate
 from scripts.studies import results_dir
+from scripts.studies.fit_latergame import real_en_games
 from scripts.studies.tune_ratings import CHECK_FIRST, CHECK_LAST, TUNE_FIRST, TUNE_LAST, refuse_locked, restrict_seasons
 
 N = MAX_GOALS + 1  # score grid is 11 x 11, index 10 = "10 or more"
@@ -108,7 +109,7 @@ def total_goals_table(d: pd.DataFrame):
     return real, np.bincount(total.ravel(), weights=grid.ravel(), minlength=N)
 
 
-def _section(title, d, base_rate, sim, shots_en):
+def _section(title, d, base_rate, sim, en_same, en_any=frozenset()):
     """Report text for one group of seasons. d = predictions merged with real results."""
     y = d.home_win.astype(bool)
     ot_real = d.went_ot.astype(float).mean()
@@ -118,7 +119,8 @@ def _section(title, d, base_rate, sim, shots_en):
     so_sim = float((d.p_ot * np.exp(-5 * (hx + ax) * sim["ot_goal_rate"])).mean())
     real, simt = total_goals_table(d)
     cal = calibration_table(d.p_home_win, y)
-    en_real = d.game_id.isin(shots_en).mean()
+    en_real, en_any_real = d.game_id.isin(en_same).mean(), d.game_id.isin(en_any).mean()
+    real_total = np.minimum(d.home_goals + d.away_goals, MAX_GOALS).mean()
     L = [f"## {title}", "", f"{len(d):,} games.", "",
          "### Win chance (log loss: lower is better; 0.693 = coin flip)",
          f"- Model: **{log_loss(d.p_home_win, y):.4f}**. Baseline (always the tuning seasons' home-win rate "
@@ -130,16 +132,16 @@ def _section(title, d, base_rate, sim, shots_en):
          "### Total goals in a game (final score, shootout goal included)",
          "| Total goals | Real share | Simulated share |", "|---|---|---|",
          *[f"| {'10+' if k == MAX_GOALS else k} | {real[k]:.1%} | {simt[k]:.1%} |" for k in range(N)], "",
-         f"- Average total goals: real {(d.home_goals + d.away_goals).mean():.3f}, "
-         f"simulated {(simt * np.arange(N)).sum():.3f} (10+ counted as 10).", "",
+         f"- Average total goals: real {real_total:.3f}, "
+         f"simulated {(simt * np.arange(N)).sum():.3f} (10+ counted as 10 on both sides).", "",
          "### Overtime",
          f"- Games reaching overtime: real {ot_real:.1%}, simulated {d.p_ot.mean():.1%}.",
          f"- Games ending in a shootout: real {so_real:.1%}, simulated {so_sim:.1%} (worked out from the overtime "
          "rule: reach OT, then no goal in 5 minutes).", "",
          "### Empty-net goals",
-         f"- Games with an empty-net goal: real {en_real:.1%}, simulated (leader scores into an empty net, last 5 "
-         f"minutes) {d.p_en_goal.mean():.1%}. The real count includes any empty-net goal, so it can run a little "
-         "above the simulated one.", ""]
+         f"- Games with an empty-net goal, same definition as the simulator (leader up 1-3 scores into an empty net "
+         f"in the last 5 minutes of regulation): real {en_real:.1%}, simulated {d.p_en_goal.mean():.1%}.",
+         f"- For reference, real games with any empty-net goal (any score, any time): {en_any_real:.1%}.", ""]
     return L
 
 
@@ -147,16 +149,17 @@ def build_report(pred, games, shots, sim, sims) -> str:
     d = pred.merge(games[["game_id", "home_goals", "away_goals", "home_win", "went_ot", "last_period"]], on="game_id")
     tune = d[d.season <= TUNE_LAST]
     base = float(tune.home_win.astype(bool).mean())
-    en_games = set(shots.game_id[shots.is_goal.astype(bool) & shots.shot_on_empty_net.astype(bool)])
+    en_any = set(shots.game_id[shots.is_goal.astype(bool) & shots.shot_on_empty_net.astype(bool)])
+    en_same = real_en_games(shots)
     head = ["# History run: predictions 2015-2024", "",
             f"Every regular-season game 2015-16 to 2024-25 was predicted using only earlier games, then simulated "
             f"{sims:,} times minute by minute. No 2025-26 game is in this file. Empty-net offset used: "
-            f"{sim['en_offset']} goals per team per 60 (taken off each side's expected goals first, D38). "
+            f"{sim['en_offset']:.3f} goals per team per 60 (taken off each side's expected goals first, D38). "
             f"In the file, home_xg / away_xg are the ratings' expected goals (empty-net goals included); "
             f"home_xg_sim / away_xg_sim are what the simulator was fed (minus the offset, floor 0.5 per 60). "
             f"Model version: {model_version()}.", ""]
-    return "\n".join(head + _section("Tuning seasons (2015-2022)", tune, base, sim, en_games)
-                     + _section("Check seasons (2023-2024)", d[d.season >= CHECK_FIRST], base, sim, en_games))
+    return "\n".join(head + _section("Tuning seasons (2015-2022)", tune, base, sim, en_same, en_any)
+                     + _section("Check seasons (2023-2024)", d[d.season >= CHECK_FIRST], base, sim, en_same, en_any))
 
 
 def run(out: str, sims: int = 10_000, seed: int = 20261204) -> int:

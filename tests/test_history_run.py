@@ -5,6 +5,7 @@ import pytest
 from nhl import settings
 from nhl.engine.ratings import DEFAULT_PARAMS_PATH, RatingParams
 from scripts.studies import history_run as hr
+from scripts.studies.fit_latergame import real_en_games
 from tests.test_ratings import synthetic_league
 
 SIM = hr.load_sim()
@@ -72,8 +73,9 @@ def test_calibration_table_shape():
 
 def test_end_to_end(tmp_path, monkeypatch):
     games, tg, gg = league()
-    shots = pd.DataFrame({"game_id": games.game_id.repeat(2).to_numpy(),
-                          "is_goal": True, "shot_on_empty_net": [True, False] * len(games)})
+    shots = pd.DataFrame({"game_id": games.game_id.repeat(2).to_numpy(), "is_goal": True,
+                          "shot_on_empty_net": [True, False] * len(games), "is_home": True, "period": 3,
+                          "game_seconds": 3000, "home_goals_before": 2, "away_goals_before": 1})
     monkeypatch.setattr(hr, "load_inputs", lambda: (games, tg, gg, shots))
     monkeypatch.setattr(settings, "WORK_DIR", tmp_path / "work")
     assert hr.run(str(tmp_path / "out"), sims=200, seed=3) == 0
@@ -123,3 +125,33 @@ def test_total_goals_float_goals_and_nan():
     d.loc[0, "home_goals"] = np.nan
     with pytest.raises(ValueError, match="1 games"):
         hr.total_goals_table(d)
+
+
+def _shots(rows):
+    return pd.DataFrame(rows, columns=["game_id", "is_goal", "shot_on_empty_net", "is_home", "period",
+                                       "game_seconds", "home_goals_before", "away_goals_before"])
+
+
+def test_real_en_games_use_simulator_definition():
+    shots = _shots([
+        (1, True, True, True, 3, 3500, 2, 1),    # home leads by 1, empty-net goal, last 5 min: counts
+        (2, True, True, True, 3, 3500, 1, 1),    # tied: not the simulator's event
+        (3, True, True, True, 3, 1000, 2, 1),    # too early
+        (4, True, True, False, 3, 3500, 2, 1),   # away shoots while trailing: not a leader's goal
+        (5, True, True, True, 3, 3500, 6, 1),    # lead of 5: outside 1-3
+        (6, True, True, True, 4, 3500, 2, 1),    # overtime
+    ])
+    assert real_en_games(shots) == {1}
+
+
+def test_average_total_compares_capped_with_capped():
+    n = 121
+    row = np.zeros(n, np.float32)
+    row[10 * 11 + 5] = 1.0  # simulated 10-5 = total capped to 10
+    d = pd.DataFrame([row], columns=hr.SCORE_COLS)
+    d["home_goals"], d["away_goals"] = [10.0], [5.0]  # real total 15, capped 10
+    d["went_ot"], d["last_period"], d["home_win"] = False, "REG", True
+    d["p_home_win"], d["p_ot"], d["p_en_goal"] = 0.5, 0.2, 0.3
+    d["home_xg_sim"], d["away_xg_sim"], d["game_id"] = 3.0, 3.0, 1
+    text = "\n".join(hr._section("t", d, 0.5, SIM, set()))
+    assert "real 10.000, simulated 10.000" in text and "10+ counted as 10 on both sides" in text

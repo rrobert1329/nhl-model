@@ -32,12 +32,17 @@ NOTES = (
     "before simulating (remove_en, floor 0.5 per 60); simulate() itself does not use it.")
 
 
-def _real_en_share(shots: pd.DataFrame) -> float:
-    """Share of games with a goal by a team leading by 1-3 into an empty net in the last 5 minutes."""
+def real_en_games(shots: pd.DataFrame) -> set:
+    """Game ids with a goal by a team leading by 1-3 into an empty net in the last 5 minutes (the simulator's event)."""
     lead = np.where(shots.is_home, 1, -1) * (shots.home_goals_before - shots.away_goals_before)
     en = shots.is_goal & shots.shot_on_empty_net & (shots.period <= 3) & (shots.game_seconds >= LATE) & \
         (lead >= 1) & (lead <= 3)
-    return shots.game_id[en].nunique() / shots.game_id.nunique()
+    return set(shots.game_id[en])
+
+
+def _real_en_share(shots: pd.DataFrame) -> float:
+    """Share of games with such a goal."""
+    return len(real_en_games(shots)) / shots.game_id.nunique()
 
 
 def run(out: str) -> int:
