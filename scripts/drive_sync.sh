@@ -35,6 +35,8 @@ case "${1:-}" in
     ;;
   push-results) # study outputs only
     push results
+    push raw/shots # cached data these studies produce
+    push raw --include results_history.parquet
     ;;
   *) echo "usage: drive_sync.sh pull|push|pull-study|push-results" >&2; exit 2 ;;
 esac
