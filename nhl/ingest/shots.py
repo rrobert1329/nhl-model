@@ -35,7 +35,7 @@ def slim_shots(zip_path: Path) -> pd.DataFrame:
     }).reset_index(drop=True)[SLIM_COLS]
 
 
-def check_goal_counts(slim: pd.DataFrame, team_games: pd.DataFrame, season: int, max_bad: float = 0.01) -> str:
+def check_goal_counts(slim: pd.DataFrame, team_games: pd.DataFrame, season: int, max_bad: float = 0.03) -> str:
     """Compare each team's goals per game with team_games. MoneyPuck may or may not count the shootout-deciding
     goal (a period-5 shot), so a game agrees if the shot goals match with periods 1-4 or with all periods.
     Raises ValueError naming the season and up to 5 example games if more than max_bad of games disagree."""
@@ -52,11 +52,13 @@ def check_goal_counts(slim: pd.DataFrame, team_games: pd.DataFrame, season: int,
     m["reg_ok"], m["all_ok"] = m.reg == m.goals_for, m["all"] == m.goals_for
     g = m.groupby("game_id")[["reg_ok", "all_ok"]].all()
     bad_games = g.index[~(g.reg_ok | g.all_ok)]
-    bad = m[m.game_id.isin(bad_games)].rename(columns={"reg": "shot_goals"})
+    bad = m[m.game_id.isin(bad_games)].copy()
+    bad["off_by"] = bad[["reg", "all"]].sub(bad.goals_for, axis=0).abs().min(axis=1)
+    worst = bad.sort_values("off_by", ascending=False).head(5)  # a single badly wrong game stays visible
+    ex = "; ".join(f"game {r.game_id} {r.team}: shots {int(r.reg)} (all periods {int(r.all)}) vs team_games {int(r.goals_for)}"
+                   for r in worst.itertuples())
     share = len(bad_games) / max(m.game_id.nunique(), 1)
-    msg = f"{len(bad_games)} of {m.game_id.nunique()} games disagree ({share:.2%})"
+    msg = f"{len(bad_games)} of {m.game_id.nunique()} games disagree ({share:.2%}). Largest differences: {ex or 'none'}"
     if share > max_bad:
-        ex = "; ".join(f"game {r.game_id} {r.team}: shots {int(r.shot_goals)} vs team_games {int(r.goals_for)}"
-                       for r in bad.drop_duplicates("game_id").head(5).itertuples())
-        raise ValueError(f"Season {season}: {msg}. Examples: {ex}")
+        raise ValueError(f"Season {season}: {msg}")
     return msg

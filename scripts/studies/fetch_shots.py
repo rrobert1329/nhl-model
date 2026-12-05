@@ -1,5 +1,5 @@
 """Study: downloads MoneyPuck shot files for 2015-2024, slims them, checks goals against team_games, caches on Drive.
-A season whose goals disagree for more than 1% of games writes nothing and the study exits 1.
+A season whose goals disagree for more than 3% of games writes nothing and the study exits 1.
 Usage: python -m scripts.studies.fetch_shots --out <folder>
 """
 import argparse
@@ -46,7 +46,7 @@ def run(out: str, get=requests.get) -> int:
     (folder / "report.md").write_text("# Shot files\n\n" + head + "\n\n" + "\n".join(lines) + "\n\n"
         + "Goal check: a game counts as matching if the goals in the shot file equal MoneyPuck's team goals, either "
         "without or with shootout shots (we do not yet know whether MoneyPuck counts the shootout-winning goal). "
-        "A season fails if more than 1% of its games match neither way.\n")
+        "A season fails if more than 3% of its games match neither way.\n")
     return 1 if failed else 0
 
 

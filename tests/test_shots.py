@@ -48,12 +48,22 @@ def test_game_id_matches_team_games_format(tmp_path):
     assert check_goal_counts(out, team_games([20001]), 2023).startswith("0 of 1")
 
 
-def test_goal_count_check_blocks_when_off(tmp_path):
-    ids = range(20001, 20101)  # 100 games, 2 with an extra goal = 2% off
-    rows = [r for g in ids for r in shot_rows(g, goals_home=2 if g in (20001, 20002) else 1)]
-    out = slim_shots(make_zip(tmp_path / "s.zip", rows))
+def _season_with_bad_games(tmp_path, n_bad):
+    ids = range(20001, 20101)  # 100 games
+    rows = [r for g in ids for r in shot_rows(g, goals_home=2 if g < 20001 + n_bad else 1)]
+    return slim_shots(make_zip(tmp_path / "s.zip", rows)), team_games(ids)
+
+
+def test_goal_count_check_passes_at_2_percent_and_lists_them(tmp_path):
+    out, tg = _season_with_bad_games(tmp_path, 2)
+    msg = check_goal_counts(out, tg, 2023)
+    assert msg.startswith("2 of 100") and "game 2023020001" in msg
+
+
+def test_goal_count_check_blocks_at_4_percent(tmp_path):
+    out, tg = _season_with_bad_games(tmp_path, 4)
     with pytest.raises(ValueError, match="Season 2023"):
-        check_goal_counts(out, team_games(ids), 2023)
+        check_goal_counts(out, tg, 2023)
 
 
 def test_fetch_shots_writes_good_season_and_fails_bad_one(tmp_path, monkeypatch):

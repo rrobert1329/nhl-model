@@ -220,3 +220,14 @@ downloads; its odds cover only ~100 games of 2026-27; its model outputs belong t
 - **Adjustments multiply expected goals.** A team with a condition (home ice unless neutral site, back-to-back,
   travel miles, time-zone jump) gets its own expected goals x exp(c) and its opponent's x exp(-c). Why: keeps
   expected goals positive and lets each adjustment be switched on or off by itself. Undo: change `_adjustment`.
+
+**D36. 2026-12-04 - Shot-file goal check allows up to 3% of games to disagree (Claude's call, not yet confirmed by Ryne).**
+- Real run on 2015-2024: between 0.53% and 1.57% of games had shot-file goals that differ from the team-game goals,
+  almost always by one goal. The 1% limit failed 8 of 10 seasons on normal data.
+- Why 3%: a cut-short or broken file would disagree for far more games than that, so 3% still catches it. The source simply
+  misses about one goal in 1% of games.
+- Rule kept from the earlier fix: a game agrees if the goals match with periods 1-4 or with all periods (MoneyPuck may or may
+  not count the shootout-deciding goal).
+- The report now lists, for every season (passing too), the number of disagreeing games and the 5 largest per-team
+  differences, so one badly wrong game stays visible.
+- Undo: set `max_bad` back to 0.01 in `nhl/ingest/shots.py` (`check_goal_counts`).
