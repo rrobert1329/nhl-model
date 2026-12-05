@@ -37,6 +37,7 @@ case "${1:-}" in
     push results
     push raw/shots # cached data these studies produce
     push raw --include results_history.parquet
+    push work --include history_predictions.parquet # Phase 3 reads this copy
     ;;
   *) echo "usage: drive_sync.sh pull|push|pull-study|push-results" >&2; exit 2 ;;
 esac

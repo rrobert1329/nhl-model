@@ -1,0 +1,86 @@
+import numpy as np
+import pandas as pd
+import pytest
+
+from nhl import settings
+from nhl.engine.ratings import DEFAULT_PARAMS_PATH, RatingParams
+from scripts.studies import history_run as hr
+from tests.test_ratings import synthetic_league
+
+SIM = hr.load_sim()
+
+
+def league(seasons=(2014, 2015, 2022, 2023)):
+    games, tg, gg = synthetic_league(n_teams=8, seasons=seasons, days=14)
+    games["home_win"] = games.home_goals > games.away_goals
+    games["went_ot"] = games.home_goals == games.away_goals
+    games["last_period"] = np.where(games.went_ot, "SO", "REG")
+    return games, tg, gg
+
+
+def test_history_stops_at_2024():
+    games, tg, gg = league(seasons=(2014, 2015, 2024, 2025))
+    games, tg, gg = hr.restrict_inputs(games, tg, gg)
+    assert games.season.max() == 2024 and tg.season.max() == 2024
+    out = hr.predict(games, tg, gg, RatingParams.load(DEFAULT_PARAMS_PATH), SIM, n_sims=50, seed=1)
+    assert out.season.min() == 2015 and out.season.max() == 2024
+    # a 2025 row that slips past the filter is refused, never predicted
+    late, _, _ = league(seasons=(2025,))
+    with pytest.raises(ValueError, match="2025"):
+        hr.predict(late, tg, gg, RatingParams.load(DEFAULT_PARAMS_PATH), SIM, n_sims=50, seed=1)
+
+
+def test_remove_en_applied(monkeypatch):
+    games, tg, gg = league()
+    seen = {}
+    real = hr.simulate
+
+    def spy(h, a, sim, n, seed):
+        seen.setdefault("h", []).append(np.asarray(h).copy())
+        return real(h, a, sim, n, seed)
+
+    monkeypatch.setattr(hr, "simulate", spy)
+    out = hr.predict(games, tg, gg, RatingParams.load(DEFAULT_PARAMS_PATH), SIM, n_sims=20, seed=1)
+    sent = np.concatenate(seen["h"])
+    np.testing.assert_allclose(sent, np.maximum(out.home_xg.to_numpy() - SIM["en_offset"], 0.5))
+    assert (sent < out.home_xg.to_numpy()).any()
+
+
+def test_chunks_and_seed_reproducible():
+    games, tg, gg = league()
+    p = RatingParams.load(DEFAULT_PARAMS_PATH)
+    a = hr.predict(games, tg, gg, p, SIM, n_sims=40, seed=7, chunk=10)
+    b = hr.predict(games, tg, gg, p, SIM, n_sims=40, seed=7, chunk=10)
+    pd.testing.assert_frame_equal(a, b)
+
+
+def test_realism_table_shapes():
+    games, tg, gg = league()
+    out = hr.predict(games, tg, gg, RatingParams.load(DEFAULT_PARAMS_PATH), SIM, n_sims=100, seed=1)
+    real, sim = hr.total_goals_table(out.merge(games[["game_id", "home_goals", "away_goals"]], on="game_id"))
+    assert len(real) == len(sim) == 11
+    assert real.sum() == pytest.approx(1) and sim.sum() == pytest.approx(1)
+
+
+def test_calibration_table_shape():
+    games, tg, gg = league()
+    out = hr.predict(games, tg, gg, RatingParams.load(DEFAULT_PARAMS_PATH), SIM, n_sims=100, seed=1)
+    y = out.merge(games[["game_id", "home_win"]], on="game_id").home_win
+    cal = hr.calibration_table(out.p_home_win, y)
+    assert len(cal) == 10 and cal.games.sum() == len(out)
+
+
+def test_end_to_end(tmp_path, monkeypatch):
+    games, tg, gg = league()
+    shots = pd.DataFrame({"game_id": games.game_id.repeat(2).to_numpy(),
+                          "is_goal": True, "shot_on_empty_net": [True, False] * len(games)})
+    monkeypatch.setattr(hr, "load_inputs", lambda: (games, tg, gg, shots))
+    monkeypatch.setattr(settings, "WORK_DIR", tmp_path / "work")
+    assert hr.run(str(tmp_path / "out"), sims=200, seed=3) == 0
+    for f in (tmp_path / "out" / "history_predictions.parquet", tmp_path / "work" / "history_predictions.parquet"):
+        df = pd.read_parquet(f)
+        assert df.filter(regex=r"^p_h\d+_a\d+$").shape[1] == 121
+        assert df.season.min() >= 2015 and df.season.max() <= 2024 and len(df) > 0
+        assert df.model_version.notna().all()
+    text = (tmp_path / "out" / "report.md").read_text()
+    assert "Tuning seasons" in text and "Check seasons" in text and "empty-net" in text.lower()

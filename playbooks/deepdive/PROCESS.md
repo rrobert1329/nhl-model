@@ -47,7 +47,25 @@ Times are Claude's call, not yet confirmed by Ryne (D14).
 
 ## 6. Inputs
 
-Not built yet (phase 1 builds the data files; phases 4-5 add goalie and odds inputs).
+Goalie and odds inputs: not built yet (phases 4-5). The engine (phase 2) is built; how it works:
+
+### How the engine works
+
+1. `nhl/engine/games.py` builds the **game table**: one row per regular-season game with the final score, rest days,
+   back-to-backs, travel, time-zone jumps and the starting goalies.
+2. `nhl/engine/ratings.py` turns that table into **ratings** for every team (attack and defence) and goalie. A game
+   is rated using only games played on earlier dates. Settings live in `nhl/params/ratings.json`.
+3. The ratings give each side's **expected goals per 60 minutes** for a game.
+4. The ratings count empty-net goals, and the simulator adds its own. So `remove_en` first takes the average
+   empty-net amount (`en_offset` in `nhl/params/sim.json`) off each side's expected goals.
+5. `nhl/engine/simulate.py` plays the game **minute by minute** thousands of times (pulled goalies, score effects,
+   overtime, shootout). Its late-game numbers are in `nhl/params/sim.json`.
+6. Outputs per game: the chance of every final score (0 to 10+ goals each), home win, overtime, puck line and an
+   empty-net goal.
+7. `scripts/studies/history_run.py` runs this for every game 2015-2024 and writes `history_predictions.parquet`
+   (Drive `work/`) plus a realism report. Phase 3 grades that file.
+8. **Seasons rule (D21):** warm-up 2008-2014, tune 2015-2022, check 2023-2024. Season 2025 (2025-26) is locked: the
+   code refuses to predict it, and no file holds a 2025-26 prediction.
 
 ## 7. Steps
 
