@@ -182,3 +182,41 @@ carry-over uses regular-season games only. Playoff data stays saved for a separa
 
 **D33. The old "Hockey Data" Drive folder is not used.** Its MoneyPuck goalie file duplicates what the daily job
 downloads; its odds cover only ~100 games of 2026-27; its model outputs belong to the abandoned notebooks.
+
+**D34. 2026-12-04 - What the source probe confirmed (study probe_sources, run on GitHub).**
+- MoneyPuck shot files (`shots_<season>.zip` -> `shots_<season>.csv`, 124 columns). Columns used: `game_id` (5 digits,
+  e.g. 20001; full id = season x 1,000,000 + game_id, e.g. 2023020001), `season`, `isPlayoffGame`, `period`, `time`
+  (seconds into the game), `homeTeamCode`, `awayTeamCode`, `teamCode` (shooting team), `isHomeTeam`, `event`, `goal`,
+  `shotOnEmptyNet`, `homeEmptyNet`, `awayEmptyNet`, `homeTeamGoals` / `awayTeamGoals` (score before the shot),
+  `goalieIdForShot`, `homeTeamWon`.
+- NHL schedule games carry `neutralSite` (true for e.g. the 2019-11-08 Stockholm game), `venue.default` and
+  `venueTimezone`; `/score/<date>` games carry `gameOutcome.lastPeriodType` (REG/OT/SO).
+- Goalie gap: only 18 regular-season team-games (9 games, 2009-2025) have no goalie row: scattered single games, no
+  pattern. Those games use a league-average goalie (no BLOCK, D33's warning covers them).
+- Not yet confirmed: whether MoneyPuck's team goals include the shootout-deciding goal (no shootout that day). The
+  game table therefore takes final results and REG/OT/SO from the NHL schedule (`fetch_results` study).
+
+**D35. 2026-12-04 - How the ratings are built (Claude's call, Task 4; the tuning task picks the numbers).**
+- **Per 60 minutes.** Each team-game is scaled by 3600 / its ice time. Why: overtime games would otherwise look like
+  extra scoring. Undo: drop the scaling in `nhl/engine/ratings.py`.
+- **Season prior = `prior_games` pseudo-games that fade like real games.** At a team's first game of a season it starts
+  from carryover x last season's final rating + (1 - carryover) x league average, counted as `prior_games` games. Why:
+  one simple rule; the pull shrinks as real games pile up (after a full season about 4% of the weight is still the
+  prior). Undo: keep the prior at a fixed weight instead.
+- **League average fades by a fixed 32 team-games per half-life step.** Why: simple, and the league average moves
+  slowly. In the 30- and 31-team years it fades slightly slower (marked as a shortcut in the code). Undo: use the
+  number of teams in each season.
+- **The first day of the data gets no prediction (NaN).** Why: there is no league average before any game is played,
+  and making one up would be a guess. Only the opening day of 2008-09 (warm-up) is affected. Undo: use a fixed
+  starting league average.
+- **Goalies do not reset between seasons.** Why: a goalie's saving skill is his own and follows him; the carry-over
+  rule is for teams, whose rosters change. Undo: give goalies the team season-start rule.
+- **Goalies counted once.** Tonight's starter is rated separately: goalie quality = goals he saved above expected per
+  expected goal faced, shrunk toward average by `goalie_prior_xga` expected goals; it cuts the other team's expected
+  goals by that share. So the team's defense uses the goals an average goalie would have allowed behind it (actual
+  goals against + expected goals its goalies faced - goals they let in). Why: otherwise a hot goalie would count twice,
+  once in the defense and once as the starter. An unknown starter counts as average; if more than 5% of the named
+  starters cannot be found in the goalie data, the run stops (the ids do not match). Undo: use plain goals against.
+- **Adjustments multiply expected goals.** A team with a condition (home ice unless neutral site, back-to-back,
+  travel miles, time-zone jump) gets its own expected goals x exp(c) and its opponent's x exp(-c). Why: keeps
+  expected goals positive and lets each adjustment be switched on or off by itself. Undo: change `_adjustment`.

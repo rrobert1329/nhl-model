@@ -220,3 +220,31 @@ def test_speed_20000_games():
     elapsed = time.perf_counter() - t
     print(f"\n20,000-game league: {elapsed:.1f} s")
     assert out.home_xg.notna().sum() > 19900 and elapsed < 60
+
+
+# ---------- review fixes ----------
+
+def test_starter_ids_as_digit_strings_are_matched():
+    hot = [dict(d=day(i), home="TOR", away="MTL", hg=2, ag=1, hxg=3, axg=3, hs=7, as_=8) for i in range(6)]
+    rows = hot + [dict(d=day(10), home="SEA", away="MTL", hg=0, ag=0, as_=8)]
+    games, tg, gg = build(rows)
+    want = xg_of(games, tg, gg, 1006)
+    games["home_starter_id"] = games.home_starter_id.map(lambda x: pd.NA if pd.isna(x) else str(x))
+    games["away_starter_id"] = games.away_starter_id.map(lambda x: pd.NA if pd.isna(x) else f"{x}.0")
+    assert np.allclose(xg_of(games, tg, gg, 1006), want)
+
+
+def test_unmatched_starter_ids_raise():
+    games, tg, gg = synthetic_league(seasons=(2015,), days=10)
+    games["home_starter_id"] = "G" + games.home_starter_id.astype(str)
+    with pytest.raises(ValueError, match="starter ids never found"):
+        expected_goals(games, tg, gg, NO_ADJ)
+
+
+def test_playoff_rows_in_games_refused():
+    games, tg, gg = build(tor_mtl_history(3))
+    games["playoff"] = [False, False, True]
+    with pytest.raises(ValueError, match="playoff"):
+        expected_goals(games, tg, gg, NO_ADJ)
+    games["playoff"] = False
+    expected_goals(games, tg, gg, NO_ADJ)

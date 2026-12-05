@@ -34,6 +34,18 @@ ADJUSTMENTS = frozenset({"home", "b2b", "travel", "tz"})
 # shortcut: the league average fades one half-life per half_life_games x 32 team-games (32 = today's team count);
 # with 30-31 teams in early seasons it fades a few percent slower. Upgrade only if tuning shows it matters.
 LEAGUE_TEAMS = 32
+MAX_UNMATCHED_STARTERS = 0.05  # more unknown starters than this means the ids do not line up: stop, do not guess
+
+
+def _norm_id(x):
+    """Goalie ids as plain numbers where possible ("8", 8.0, 8 -> 8), so the two tables' ids match; missing -> None."""
+    if x is None or pd.isna(x):
+        return None
+    try:
+        f = float(x)
+        return int(f) if f.is_integer() else x
+    except (TypeError, ValueError):
+        return x
 
 
 @dataclass(frozen=True)
@@ -104,15 +116,23 @@ def expected_goals(games: pd.DataFrame, team_games: pd.DataFrame, goalie_games: 
     team and goalie games on dates strictly before the game's date. NaN only before any game has been played."""
     if not unlock_locked and (games.season >= LOCKED_FROM).any():
         raise ValueError(f"games from season {LOCKED_FROM} or later are locked (D21); pass unlock_locked=True")
+    if "playoff" in games and games.playoff.fillna(False).astype(bool).any():
+        raise ValueError("games contains playoff rows; the engine is regular season only (D32)")
     p = params
     tv, gg = _team_game_values(team_games, goalie_games, p.xg_weight)
     g_date = pd.to_datetime(games.game_date).values
     g_season, g_home, g_away = games.season.to_numpy(), games.home.to_numpy(), games.away.to_numpy()
-    starters = {s: games[f"{s}_starter_id"].astype(object).where(games[f"{s}_starter_id"].notna(), None).to_numpy()
-                for s in ("home", "away")}
+    # plain lists: pandas would turn the None for "missing" back into NaN
+    starters = {s: [_norm_id(x) for x in games[f"{s}_starter_id"]] for s in ("home", "away")}
+    gg_id = [_norm_id(x) for x in gg.goalie_id]
+    known = set(gg_id)
+    named = [x for s in ("home", "away") for x in starters[s] if x is not None]
+    unmatched = [x for x in named if x not in known]
+    if named and len(unmatched) > MAX_UNMATCHED_STARTERS * len(named):
+        raise ValueError(f"{len(unmatched)} of {len(named)} starter ids never found in goalie_games "
+                         f"(e.g. {unmatched[:3]}); the two tables' goalie ids do not match")
     gg_date = pd.to_datetime(gg.game_date).values
-    gg_id, gg_xga, gg_saved = gg.goalie_id.to_numpy(), gg.xg_against.to_numpy(float), \
-        (gg.xg_against - gg.goals_against).to_numpy(float)
+    gg_xga, gg_saved = gg.xg_against.to_numpy(float), (gg.xg_against - gg.goals_against).to_numpy(float)
 
     decay = 0.5 ** (1.0 / p.half_life_games)   # one game older -> weight x decay
     league_decay = decay ** (1.0 / LEAGUE_TEAMS)
