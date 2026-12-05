@@ -64,7 +64,7 @@ Goalie and odds inputs: not built yet (phases 4-5). The engine (phase 2) is buil
    empty-net goal.
 7. `scripts/studies/history_run.py` runs this for every game 2015-2024 and writes `history_predictions.parquet`
    (Drive `work/`) plus a realism report. In it `home_xg`/`away_xg` are the ratings' expected goals (empty-net
-   goals included; use these for totals) and `home_xg_sim`/`away_xg_sim` are what the simulator was fed (minus the offset). Phase 3 grades that file.
+   goals included) and `home_xg_sim`/`away_xg_sim` are what the simulator was fed (minus the offset, floor 0.5 per 60). Totals come from the simulated score grid. Phase 3 grades that file.
 8. **Seasons rule (D21):** warm-up 2008-2014, tune 2015-2022, check 2023-2024. Season 2025 (2025-26) is locked: the
    code refuses to predict it, and no file holds a 2025-26 prediction.
 

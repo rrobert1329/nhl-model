@@ -56,7 +56,8 @@ def load_inputs():
 
 def predict(games, tg, gg, params, sim, n_sims, seed, chunk=1000) -> pd.DataFrame:
     """One row per game of seasons 2015-2024: expected goals, then simulated chances.
-    home_xg / away_xg = the ratings' expected goals per 60, empty-net goals INCLUDED (use these for totals).
+    home_xg / away_xg = the ratings' expected goals per 60, empty-net goals INCLUDED.
+    (Totals come from the simulated score grid, not from these.)
     home_xg_sim / away_xg_sim = those minus the empty-net offset (floor 0.5): what the simulator was actually fed,
     because it adds its own empty-net goals (D38)."""
     refuse_locked(games)
@@ -98,7 +99,10 @@ def calibration_table(p, y) -> pd.DataFrame:
 
 def total_goals_table(d: pd.DataFrame):
     """Share of games by final total goals 0..10+: (real, simulated). d needs home_goals, away_goals, score columns."""
-    real = np.bincount(np.minimum(d.home_goals + d.away_goals, MAX_GOALS), minlength=N) / len(d)
+    n_nan = int((d.home_goals.isna() | d.away_goals.isna()).sum())
+    if n_nan:
+        raise ValueError(f"{n_nan} games have no final score (NaN goals); cannot build the total-goals table")
+    real = np.bincount(np.minimum(d.home_goals + d.away_goals, MAX_GOALS).astype(int), minlength=N) / len(d)
     grid = d[SCORE_COLS].to_numpy(float).reshape(len(d), N, N).mean(axis=0)
     total = np.minimum(np.add.outer(np.arange(N), np.arange(N)), MAX_GOALS)
     return real, np.bincount(total.ravel(), weights=grid.ravel(), minlength=N)
@@ -149,7 +153,7 @@ def build_report(pred, games, shots, sim, sims) -> str:
             f"{sims:,} times minute by minute. No 2025-26 game is in this file. Empty-net offset used: "
             f"{sim['en_offset']} goals per team per 60 (taken off each side's expected goals first, D38). "
             f"In the file, home_xg / away_xg are the ratings' expected goals (empty-net goals included); "
-            f"home_xg_sim / away_xg_sim are what the simulator was fed (minus the offset). "
+            f"home_xg_sim / away_xg_sim are what the simulator was fed (minus the offset, floor 0.5 per 60). "
             f"Model version: {model_version()}.", ""]
     return "\n".join(head + _section("Tuning seasons (2015-2022)", tune, base, sim, en_games)
                      + _section("Check seasons (2023-2024)", d[d.season >= CHECK_FIRST], base, sim, en_games))

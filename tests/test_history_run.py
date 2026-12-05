@@ -110,3 +110,16 @@ def test_nan_xg_refused(monkeypatch):
     monkeypatch.setattr(hr, "expected_goals", bad)
     with pytest.raises(ValueError, match="no expected goals"):
         hr.predict(games, tg, gg, RatingParams.load(DEFAULT_PARAMS_PATH), SIM, n_sims=20, seed=1)
+
+
+def test_total_goals_float_goals_and_nan():
+    n = 121
+    row = np.zeros(n, np.float32)
+    row[3 * 11 + 2] = 1.0  # all simulated mass on 3-2
+    d = pd.DataFrame([row] * 2, columns=hr.SCORE_COLS)
+    d["home_goals"], d["away_goals"] = [3.0, 6.0], [2.0, 5.0]
+    real, sim = hr.total_goals_table(d)
+    assert real[5] == 0.5 and real[10] == 0.5 and sim[5] == 1.0
+    d.loc[0, "home_goals"] = np.nan
+    with pytest.raises(ValueError, match="1 games"):
+        hr.total_goals_table(d)
