@@ -24,3 +24,14 @@ def test_workflows_parse():
     assert play["on"]["push"]["branches"] == ["main"]
     assert "playbooks/deepdive/**" in play["on"]["push"]["paths"]
     assert any("playbook_sync.sh" in s.get("run", "") for s in play["jobs"]["sync"]["steps"])
+
+
+def test_study_workflow_parses():
+    wf = load("study.yml")
+    assert "study" in wf["on"]["workflow_dispatch"]["inputs"] and "args" in wf["on"]["workflow_dispatch"]["inputs"]
+    assert wf["concurrency"]["group"] == "nhl-study"
+    job = wf["jobs"]["study"]
+    assert job["timeout-minutes"] == 120
+    push = [s for s in job["steps"] if "drive_sync.sh push-results" in s.get("run", "")]
+    assert len(push) == 1 and push[0]["if"] == "always()"
+    assert any("drive_sync.sh pull-study" in s.get("run", "") for s in job["steps"])

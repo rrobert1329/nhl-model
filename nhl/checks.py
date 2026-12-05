@@ -100,6 +100,20 @@ def one_home_row(df: pd.DataFrame, name: str) -> Check:
     return Check(name, "PASS", "Every game has exactly one home row.")
 
 
+def goalie_coverage(team_games: pd.DataFrame, goalie_games: pd.DataFrame, name: str) -> Check:
+    """WARN (never BLOCK) listing regular-season team-games that have no goalie row. Playoffs are not counted."""
+    reg = team_games[~team_games.playoff]
+    have = set(zip(goalie_games.game_id, goalie_games.team))
+    missing = reg[[(g, t) not in have for g, t in zip(reg.game_id, reg.team)]]
+    if missing.empty:
+        return Check(name, "PASS", "Every regular-season team-game has a goalie row.")
+    per_season = missing.season.value_counts().sort_index()
+    detail = (f"{len(missing)} regular-season team-games have no goalie row. By season: "
+              + ", ".join(f"{season_label(s)}: {n}" for s, n in per_season.items())
+              + ". Examples (game id, team): " + ", ".join(f"{g} {t}" for g, t in zip(missing.game_id[:5], missing.team[:5])) + ".")
+    return Check(name, "WARN", detail)
+
+
 def summarize(checks: list[Check]) -> tuple[bool, str]:
     """Return (any_block, markdown table) for the report."""
     rows = ["| Check | Result | Detail |", "|---|---|---|"]

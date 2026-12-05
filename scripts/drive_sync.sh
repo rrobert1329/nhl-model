@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Copy data between Drive (gdrive:, rooted at the NHL_Data folder) and $NHL_DATA_DIR.
-# Usage: drive_sync.sh pull | push. Only "rclone copy" is used, so nothing is ever deleted on Drive or here.
+# Usage: drive_sync.sh pull | push | pull-study | push-results. Only "rclone copy" is used, so nothing is ever deleted on Drive or here.
 set -euo pipefail
 : "${NHL_DATA_DIR:?NHL_DATA_DIR must be set}"
 D="$NHL_DATA_DIR"
@@ -28,5 +28,13 @@ case "${1:-}" in
     push raw/nhl_api
     push raw --include sizes.json --include home_fixes.json --include "goalies_*.zip" # only these files: never all_teams.csv or incoming/
     ;;
-  *) echo "usage: drive_sync.sh pull|push" >&2; exit 2 ;;
+  pull-study) # everything a study reads
+    pull work
+    pull raw/shots
+    pull raw --include sizes.json --include results_history.parquet
+    ;;
+  push-results) # study outputs only
+    push results
+    ;;
+  *) echo "usage: drive_sync.sh pull|push|pull-study|push-results" >&2; exit 2 ;;
 esac

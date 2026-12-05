@@ -42,6 +42,7 @@ By the calendar, never by what the data looks like:
 |---|---|
 | Starting goalie unknown | phase 4 |
 | Odds snapshot missing a book | phase 5 |
+| Regular-season team-games with no goalie row (count per season, 5 examples) | built in phase 2 |
 | MoneyPuck update is stale | built in phase 1 |
 | A file has no earlier size to compare against (first run) | built in phase 1 |
 | Season has no games yet, before Oct 20 | built in phase 1 |

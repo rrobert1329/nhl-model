@@ -17,7 +17,7 @@ import requests
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from nhl import settings  # noqa: E402  (paths are read from here at call time so tests can point them elsewhere)
-from nhl.checks import Check, min_rows, no_date_gaps, not_shrunk, one_home_row, summarize, teams_present, two_rows_per_game  # noqa: E402
+from nhl.checks import Check, goalie_coverage, min_rows, no_date_gaps, not_shrunk, one_home_row, summarize, teams_present, two_rows_per_game  # noqa: E402
 from nhl.ingest.moneypuck import download, load_goalie_games, load_team_games  # noqa: E402
 from nhl.ingest.nhl_api import fetch_json, parse_schedule, parse_scores  # noqa: E402
 
@@ -159,6 +159,7 @@ def check_and_load(day: date, backfill: bool, get, checks: list[Check]) -> dict:
     goalie_games = pd.concat([load_goalie_games(p) for _, p in sorted(zips.items())], ignore_index=True)
     checks += season_checks(team_games, current, day)
     checks.append(goalie_seasons_check(team_games, goalie_games))
+    checks.append(goalie_coverage(team_games, goalie_games, "Goalie row for every team-game"))
 
     yesterday = day - timedelta(days=1)
     api_json = {f"score_{yesterday}.json": fetch_json(f"/score/{yesterday}", get=get), f"schedule_{day}.json": fetch_json(f"/schedule/{day}", get=get)}

@@ -118,3 +118,18 @@ def test_one_home_row_explains_what_is_wrong():
     assert "both teams marked home: 1" in c.detail and "neither team marked home: 1" in c.detail
     assert "2011-12: 2" in c.detail
     assert "TOR/MTL" in c.detail
+
+
+def test_goalie_coverage_warns_on_missing_rows():
+    from nhl.checks import goalie_coverage
+    tg = pd.DataFrame({"game_id": [1, 1, 2, 2], "season": 2019, "team": ["TOR", "BOS", "TOR", "BOS"], "playoff": False})
+    gg = pd.DataFrame({"game_id": [1, 1, 2], "team": ["TOR", "BOS", "TOR"]})
+    c = goalie_coverage(tg, gg, "Goalie coverage")
+    assert c.level == "WARN" and "2019-20" in c.detail and "2" in c.detail and "BOS" in c.detail
+    assert goalie_coverage(tg, pd.concat([gg, pd.DataFrame({"game_id": [2], "team": ["BOS"]})]), "x").level == "PASS"
+
+
+def test_goalie_coverage_ignores_playoffs():
+    from nhl.checks import goalie_coverage
+    tg = pd.DataFrame({"game_id": [1], "season": 2019, "team": ["TOR"], "playoff": True})
+    assert goalie_coverage(tg, pd.DataFrame({"game_id": [], "team": []}), "x").level == "PASS"
