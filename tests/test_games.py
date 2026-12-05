@@ -138,3 +138,14 @@ def test_nan_neutral_flag_is_false_and_missing_last_period_is_na():
     res["neutral_site"] = pd.array([None], dtype="object")
     g = _build(tg, res)
     assert g.neutral.tolist() == [False] and g.went_ot.isna().all()
+
+
+def test_every_team_resolves_every_season_it_existed():
+    from nhl.teams import TEAM_CODES
+    for team in TEAM_CODES:
+        for season in range(2008, 2025):
+            if (team == "SEA" and season < 2021) or (team == "VGK" and season < 2017):
+                with pytest.raises(ValueError):
+                    arena_for(team, season)
+            else:
+                arena_for(team, season)
