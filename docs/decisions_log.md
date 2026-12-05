@@ -305,3 +305,17 @@ fitted numbers come from the fit_latergame study and are logged when it runs).**
   the full simulator (tuning seasons 0.6655, check seasons 0.6610 at 10,000 simulations). Phase 3 quotes the history
   report.
 - The check seasons were used once, by the D25 keep/drop rule, so they are not fully untouched. Phase 3 must say so.
+
+**D41. 2026-12-04 - Simulator realism fix and its pass/fail bar (Ryne chose "fix before Phase 3"; bar is Claude's call, written before any new results).**
+- Problem (Phase 2 final review): on the tuning seasons the simulator reached overtime in 20.1% of games vs 22.6% real,
+  and had a late empty-net goal in 24.9% of games vs 27.4% real (same definition). Win chance was fine; overtime
+  chance, puck line and totals near a tie were biased.
+- Change: once the trailing team pulls its goalie, the goalie stays out until the score changes (then the team may
+  pull again). The fitted `pull_share` (share of each late minute the net is empty) is turned into a per-minute chance
+  of *starting* a pull: start = (share this minute - share last minute) / (1 - share last minute), never below 0.
+- Pass bar, judged once on the tuning seasons 2015-16 to 2022-23 in the official history run: games reaching overtime
+  within 1.5 points of real, games with a late empty-net goal (same definition) within 1.5 points of real, and average
+  total goals (10+ counted as 10) within 0.10 of real. Check seasons are reported, not judged.
+- If the bar is missed: no further tuning on these numbers; the gap is recorded and Phase 3 grades moneylines only,
+  with puck lines and totals marked as known-biased (Ryne's fallback option).
+- Undo: revert the simulator change; D39 settings are unchanged either way.
