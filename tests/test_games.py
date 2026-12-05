@@ -121,3 +121,20 @@ def test_starter_is_first_goalie_faced_ignoring_empty_net():
     assert out["NYR"] == 12     # home shot at 20s is the first NON-empty-net shot NYR faced (10s was empty net)
     assert out["BOS"] == 22
     assert out.dtype == "Int64"
+
+
+NINE = ["Commonwealth Stadium, Edmonton", "Cotton Bowl Stadium", "Exhibition Stadium", "Investors Group Field",
+        "Lansdowne Park", "O2 Czech Republic", "Ohio Stadium", "T-Mobile Park", "Wrigley Field"]
+
+
+def test_real_neutral_venue_names_resolve():
+    from nhl.engine.arenas import NEUTRAL_VENUES
+    assert all(n in NEUTRAL_VENUES for n in NINE)
+
+
+def test_nan_neutral_flag_is_false_and_missing_last_period_is_na():
+    tg = [(1, 2015, "2015-10-10", "BOS", "NYR", 1, 2)]
+    res = _res([(1, "2015-10-10", "BOS", "NYR", 1, 2, None)])
+    res["neutral_site"] = pd.array([None], dtype="object")
+    g = _build(tg, res)
+    assert g.neutral.tolist() == [False] and g.went_ot.isna().all()

@@ -57,9 +57,9 @@ def build_games(team_games, goalie_games, results, starters) -> pd.DataFrame:
     rr = r.reindex(g.game_id[scored])
     idx = g.index[scored]
     g.loc[idx, "home_goals"], g.loc[idx, "away_goals"] = rr.home_goals.to_numpy(), rr.away_goals.to_numpy()
-    g.loc[idx, "neutral"] = rr.neutral_site.astype(bool).to_numpy()
+    g.loc[idx, "neutral"] = rr.neutral_site.fillna(False).astype(bool).to_numpy()
     g.loc[idx, "last_period"] = rr.last_period.to_numpy()
-    g.loc[idx, "went_ot"] = rr.last_period.isin(["OT", "SO"]).to_numpy()
+    g.loc[idx, "went_ot"] = rr.last_period.isin(["OT", "SO"]).where(rr.last_period.notna(), pd.NA).to_numpy()
     g.loc[idx, "venue"], g.loc[idx, "venue_tz"] = rr.venue.to_numpy(), rr.venue_tz.to_numpy()
     g["neutral"] = g.neutral.astype(bool)
     g["went_ot"] = g.went_ot.astype("boolean")

@@ -46,6 +46,11 @@ NEUTRAL_VENUES: dict[str, tuple[float, float]] = {
     "Lincoln Financial Field": (39.901, -75.168), "Mosaic Stadium": (50.453, -104.625),
     "Tim Hortons Field": (43.253, -79.828), "Commonwealth Stadium": (53.559, -113.474),
     "Raymond James Stadium": (27.976, -82.503), "Carter-Finley Stadium": (35.800, -78.719),
+    "Commonwealth Stadium, Edmonton": (53.5598, -113.4769), "Cotton Bowl Stadium": (32.7797, -96.7597),
+    "Exhibition Stadium": (43.6332, -79.4186), "Investors Group Field": (49.8075, -97.1426),
+    "Lansdowne Park": (45.3982, -75.6838), "O2 Czech Republic": (50.1047, 14.4932),
+    "Ohio Stadium": (40.0017, -83.0197), "T-Mobile Park": (47.5914, -122.3325),
+    "Wrigley Field": (41.9484, -87.6553),
     "Nissan Stadium": (36.166, -86.771), "MetLife Stadium": (40.814, -74.074),
 }
 
