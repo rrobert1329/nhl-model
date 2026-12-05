@@ -241,3 +241,31 @@ downloads; its odds cover only ~100 games of 2026-27; its model outputs belong t
   jump = UTC offsets on the two game dates differ by 2 hours or more. First game of a season: rest 7, no travel.
 - City-level coordinates in `nhl/engine/arenas.py`; an unknown neutral venue name stops the build, and we add it.
 - Undo: change the rules in `nhl/engine/games.py`.
+
+**D38. 2026-12-04 - How the simulator works and how its late-game numbers are measured (Claude's call, Task 5; the
+fitted numbers come from the fit_latergame study and are logged when it runs).**
+- **Minute by minute.** Each simulated game is 60 one-minute steps. A team's normal rate is its expected goals / 60
+  per minute; each minute it scores at most one goal, with chance 1 - exp(-rate x multipliers). Why: simple and fast
+  enough to run thousands of copies of every game at once; two goals by one team in one minute are rare enough to
+  ignore. Undo: smaller steps in `nhl/engine/simulate.py`.
+- **Score effects** multiply the rate by the team's own lead (-3..+3, bigger leads count as 3). Measured as goals in
+  each lead state (both goalies in) / goals the same team would score in that time at its own season rate, then
+  scaled so the time-weighted average is exactly 1. Why: comparing a team with itself removes "good teams lead more
+  and also score more"; the scaling keeps a team's expected goals equal to its average rate over a full game, before
+  empty-net goals.
+- **Pulled goalie.** In each of the last 5 minutes a team trailing by 1-3 has its goalie out with chance
+  `pull_share[deficit][minutes_left]`, drawn fresh each minute (an approximation: a real pull lasts until a goal or
+  the end). Measured as the share of that minute the trailing team's net was empty. While out, the trailing team's
+  rate is x `en_goal_for_mult` and the leader's x `en_goal_against_mult`, each measured as goals while the net was
+  empty / goals expected at the normal rate x score effect. Down 4 or more: no pull.
+- **Time in each state** is not recorded; only shots and goals are. Each gap between two shots is split in half:
+  the first half takes the empty-net state seen at the earlier shot, the second half the state at the later shot.
+  The score is exact (it changes only at goals). Why: no guess about when in the gap a goalie left.
+- **Overtime and shootout.** Tied after 60: up to 5 one-minute steps of 3-on-3 at rate x `ot_goal_rate`; the first
+  goal wins (when both could score in a minute, the goal goes to each team in proportion to its rate). Measured as
+  OT-winning goals per team-minute of overtime / the regulation rate with both goalies in. Still tied: home wins the
+  shootout with chance `shootout_home_win` (share of 2015-2022 shootouts won by home), and the winner gets +1 goal,
+  as the NHL records it, so no final score is a tie.
+- **Tuning seasons only.** The fit refuses any row outside 2015-2022 (D21); the study never loads 2023+.
+- Key name: the plan's `pull_rate` is called `pull_share` (it is a share of time, not a rate).
+- Undo: change the rules in `nhl/engine/latergame.py` / `nhl/engine/simulate.py`.
