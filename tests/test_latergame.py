@@ -77,6 +77,11 @@ def test_ot_rate_and_shootout_share():
     assert fit["ot_goal_rate"] > 0
 
 
+def test_en_offset_is_empty_net_goals_per_team_game():
+    shots, games = _synthetic()  # 20 empty-net goals in 50 games
+    assert fit_latergame(shots, games)["en_offset"] == pytest.approx(20 / 100)
+
+
 def test_study_writes_sim_json_and_report(tmp_path, monkeypatch):
     import json
     from nhl import settings
@@ -107,5 +112,6 @@ def test_study_writes_sim_json_and_report(tmp_path, monkeypatch):
     assert study.run(str(out)) == 0
     sim = json.loads((out / "sim.json").read_text())
     assert set(sim) == {"_notes", "score_effect", "pull_share", "en_goal_for_mult", "en_goal_against_mult",
-                        "ot_goal_rate", "shootout_home_win"}
-    assert "Share of games reaching overtime" in (out / "report.md").read_text()
+                        "ot_goal_rate", "shootout_home_win", "en_offset"}
+    report = (out / "report.md").read_text()
+    assert "Share of games reaching overtime" in report and "Empty-net offset" in report

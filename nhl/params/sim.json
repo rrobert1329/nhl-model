@@ -1,5 +1,5 @@
 {
-  "_notes": "PLACEHOLDER values (round guesses, not fitted). They are replaced by the output of the fit_latergame study (Task 5 Step 5). score_effect: scoring-rate multiplier by the team's own lead (-3..3, clipped), time-weighted average 1. pull_share[deficit][minutes_left]: chance the trailing team's goalie is out during that minute. en_goal_for_mult / en_goal_against_mult: rate multipliers for the trailing / leading team while the goalie is out. ot_goal_rate: 3-on-3 goals per minute relative to the regulation rate. shootout_home_win: chance home wins a shootout. See D38.",
+  "_notes": "PLACEHOLDER values (round guesses, not fitted). They are replaced by the output of the fit_latergame study (Task 5 Step 5). score_effect: scoring-rate multiplier by the team's own lead (-3..3, clipped), time-weighted average 1. pull_share[deficit][minutes_left]: chance the trailing team's goalie is out during that minute. en_goal_for_mult / en_goal_against_mult: rate multipliers for the trailing / leading team while the goalie is out. ot_goal_rate: 3-on-3 goals per minute relative to the regulation rate. shootout_home_win: chance home wins a shootout. en_offset: empty-net goals per team per game; Task 7 subtracts it from each side's expected goals before simulating (remove_en, floor 0.5 per 60), simulate() does not use it. See D38.",
   "score_effect": {"-3": 1.1, "-2": 1.08, "-1": 1.05, "0": 1.0, "1": 0.95, "2": 0.93, "3": 0.9},
   "pull_share": {
     "1": {"1": 0.9, "2": 0.6, "3": 0.2, "4": 0.05, "5": 0.0},
@@ -9,5 +9,6 @@
   "en_goal_for_mult": 2.0,
   "en_goal_against_mult": 6.0,
   "ot_goal_rate": 2.0,
-  "shootout_home_win": 0.5
+  "shootout_home_win": 0.5,
+  "en_offset": 0.15
 }

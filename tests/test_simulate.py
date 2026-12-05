@@ -4,7 +4,7 @@ import time
 
 import numpy as np
 
-from nhl.engine.simulate import simulate
+from nhl.engine.simulate import remove_en, simulate
 
 # Round test values (not fitted ones), so every test has a known answer.
 SIM = {
@@ -16,6 +16,7 @@ SIM = {
     "en_goal_against_mult": 6.0,
     "ot_goal_rate": 2.0,
     "shootout_home_win": 0.5,
+    "en_offset": 0.15,
 }
 
 
@@ -84,3 +85,18 @@ def test_slate_speed():
     t = time.perf_counter()
     simulate(np.full(16, 3.1), np.full(16, 2.9), SIM, 10_000, seed=6)
     assert time.perf_counter() - t < 10
+
+
+def test_regulation_goals_not_lost():
+    plain = copy.deepcopy(SIM)
+    plain["score_effect"] = {k: 1.0 for k in SIM["score_effect"]}
+    plain["pull_share"] = {d: {m: 0.0 for m in row} for d, row in SIM["pull_share"].items()}
+    r = simulate(*_even(1), plain, 200_000, seed=11)
+    i, j = np.indices((11, 11))
+    reg_total = (r.score_probs[0] * (i + j)).sum() - r.p_ot[0]  # every OT game adds exactly one goal
+    assert abs(reg_total - 6.0) < 0.03
+
+
+def test_remove_en():
+    out = remove_en(np.array([3.0, 0.6, 0.2]), SIM)
+    assert np.allclose(out, [2.85, 0.5, 0.5])

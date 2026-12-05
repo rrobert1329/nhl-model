@@ -27,7 +27,9 @@ NOTES = (
     "empty. en_goal_for_mult / en_goal_against_mult: goals by the trailing / leading team while the trailing net was "
     "empty in the last 5 minutes / goals expected at normal rate x score effect. ot_goal_rate: OT-winning goals per "
     "team-minute of 3-on-3 / regulation goals per team-minute with both nets in. shootout_home_win: share of "
-    "shootouts won by the home team.")
+    "shootouts won by the home team. en_offset: empty-net goals per team per game in the "
+    "shots (all periods); the ratings already count these, so Task 7 subtracts it from each side's expected goals "
+    "before simulating (remove_en, floor 0.5 per 60); simulate() itself does not use it.")
 
 
 def _real_en_share(shots: pd.DataFrame) -> float:
@@ -87,6 +89,10 @@ def run(out: str) -> int:
         f"({n['ot']['ot_games_with_goal_found']:,} OT winners found in the shots out of {n['ot']['ot_games']:,} OT "
         f"games, plus {n['ot']['shootout_games']:,} shootout games; {n['ot']['ot_minutes']:,.0f} OT minutes).",
         f"- Home team wins {fit['shootout_home_win']:.1%} of shootouts ({n['ot']['shootout_games']:,} shootouts).", "",
+        "## Empty-net offset",
+        f"Teams score {fit['en_offset']:.3f} empty-net goals per game on average. The ratings already include these "
+        "goals and the simulator adds its own, so this amount is taken off each team's expected goals before "
+        "simulating (Task 7).", "",
         "## Rough sanity check (the real realism check is Task 7)",
         f"Simulating {SANITY_SIMS:,} games between two equal teams at the normal rate. Equal teams tie more often "
         "than real, unequal teams, so the simulated overtime share should come out a bit high.", "",

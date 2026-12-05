@@ -44,7 +44,7 @@ def _half_intervals(reg: pd.DataFrame) -> pd.DataFrame:
 
 def fit_latergame(shots: pd.DataFrame, games: pd.DataFrame) -> dict:
     """Returns the simulator settings (score_effect, pull_share, en_goal_for_mult, en_goal_against_mult,
-    ot_goal_rate, shootout_home_win) plus `_samples` (sample sizes for the report). Refuses non-tuning seasons."""
+    ot_goal_rate, shootout_home_win, en_offset) plus `_samples` (sample sizes for the report). Refuses non-tuning seasons."""
     for name, df in (("shots", shots), ("games", games)):
         if len(df) and not df.season.between(TUNE_FIRST, TUNE_LAST).all():
             raise ValueError(f"{name} contain seasons outside the tuning seasons {TUNE_FIRST}-{TUNE_LAST} (D21)")
@@ -126,6 +126,8 @@ def fit_latergame(shots: pd.DataFrame, games: pd.DataFrame) -> dict:
         "en_goal_against_mult": _ratio(g_against, e_against),
         "ot_goal_rate": ot_rate / base_rate if base_rate > 0 else 1.0,
         "shootout_home_win": float(so_games.home_win.mean()) if len(so_games) else 0.5,
+        # Empty-net goals per team per game (= per 60 min): the ratings include them, so Task 7 removes them.
+        "en_offset": float((shots.is_goal & shots.shot_on_empty_net).sum() / (2 * shots.game_id.nunique())),
         "_samples": {
             "games": int(reg.game_id.nunique()), "base_rate_per_team_minute": base_rate,
             "score_minutes": {str(k): float(t_lead[k]) for k in leads},

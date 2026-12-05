@@ -245,9 +245,10 @@ downloads; its odds cover only ~100 games of 2026-27; its model outputs belong t
 **D38. 2026-12-04 - How the simulator works and how its late-game numbers are measured (Claude's call, Task 5; the
 fitted numbers come from the fit_latergame study and are logged when it runs).**
 - **Minute by minute.** Each simulated game is 60 one-minute steps. A team's normal rate is its expected goals / 60
-  per minute; each minute it scores at most one goal, with chance 1 - exp(-rate x multipliers). Why: simple and fast
-  enough to run thousands of copies of every game at once; two goals by one team in one minute are rare enough to
-  ignore. Undo: smaller steps in `nhl/engine/simulate.py`.
+  per minute; each minute its goals are a random Poisson count whose average is rate x multipliers (usually 0,
+  sometimes 1, rarely 2), and the score and pulled-goalie state update after the minute. Why: fast enough to run
+  thousands of copies of every game at once, and no goals are lost (an earlier one-goal-per-minute cap dropped about
+  2.5% of regulation goals and about 10% of empty-net goals). Undo: smaller steps in `nhl/engine/simulate.py`.
 - **Score effects** multiply the rate by the team's own lead (-3..+3, bigger leads count as 3). Measured as goals in
   each lead state (both goalies in) / goals the same team would score in that time at its own season rate, then
   scaled so the time-weighted average is exactly 1. Why: comparing a team with itself removes "good teams lead more
@@ -266,6 +267,10 @@ fitted numbers come from the fit_latergame study and are logged when it runs).**
   OT-winning goals per team-minute of overtime / the regulation rate with both goalies in. Still tied: home wins the
   shootout with chance `shootout_home_win` (share of 2015-2022 shootouts won by home), and the winner gets +1 goal,
   as the NHL records it, so no final score is a tie.
+- **Empty-net offset (controller ruling).** The ratings are built from goals that already include empty-net goals,
+  and the simulator adds its own. So the fit also measures `en_offset` = empty-net goals per team per game (2015-2022
+  shots), and Task 7 subtracts it from each team's expected goals before simulating (`remove_en`, never below 0.5
+  goals per 60). `simulate()` itself does not use it.
 - **Tuning seasons only.** The fit refuses any row outside 2015-2022 (D21); the study never loads 2023+.
 - Key name: the plan's `pull_rate` is called `pull_share` (it is a share of time, not a rate).
 - Undo: change the rules in `nhl/engine/latergame.py` / `nhl/engine/simulate.py`.
