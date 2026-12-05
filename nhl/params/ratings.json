@@ -1,12 +1,15 @@
 {
-  "half_life_games": 30,
-  "carryover": 0.5,
-  "prior_games": 10,
-  "xg_weight": 0.7,
-  "goalie_prior_xga": 60,
-  "home_ice": 0.05,
-  "b2b": -0.05,
-  "travel_per_1000mi": -0.01,
-  "tz_jump": -0.02,
-  "use": ["home", "b2b", "travel", "tz"]
+  "half_life_games": 32.72881482417755,
+  "carryover": 0.9997870662761064,
+  "prior_games": 50.232665160508766,
+  "xg_weight": 0.5151929687985431,
+  "goalie_prior_xga": 90.82498839282498,
+  "home_ice": 0.03222353720646631,
+  "b2b": -0.060857511192534935,
+  "travel_per_1000mi": 0.0016611853098179893,
+  "tz_jump": 0.0025159581567315444,
+  "use": [
+    "b2b",
+    "home"
+  ]
 }

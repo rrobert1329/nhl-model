@@ -286,3 +286,12 @@ fitted numbers come from the fit_latergame study and are logged when it runs).**
 - Empty-net offset: 0.150 empty-net goals per team per game, taken off each side before simulating (D38).
 - Sanity: real games reaching overtime 22.6%; rough equal-teams simulation 20.7%.
 - Undo: rerun the study and replace `nhl/params/sim.json`.
+
+**D40. 2026-12-04 - Tuned rating settings (study tune_ratings on GitHub; approved by Ryne).**
+- Chosen on tuning seasons 2015-16 to 2022-23 by log loss; saved in `nhl/params/ratings.json`.
+- Older games fade by half every 33 games; a new season starts from 100% of last season's final rating, counted like
+  50 games; team strength = 52% shot quality + 48% real goals; goalie record shrunk by 91 expected goals.
+- Home ice x1.033 (away x0.968) and back-to-back x0.941: KEPT by the D25 rule. Travel and time-zone jumps: DROPPED
+  (switching them off changed tuning log loss by under 0.00001). Their code stays, switched off.
+- Log loss: baseline 0.690; tuning 0.6696 -> 0.6654; check seasons 2023-24/2024-25 0.6610 (scored once, after choosing).
+- Undo: rerun the study and replace `nhl/params/ratings.json`.
