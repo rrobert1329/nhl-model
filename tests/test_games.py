@@ -157,3 +157,12 @@ def test_last_season_keyword_keeps_2026_rows_default_still_drops_them():
     st = pd.DataFrame({"game_id": [], "team": [], "starter_id": []}).astype({"starter_id": "Int64"})
     assert list(build_games(_tg(tg), pd.DataFrame(), res, st, last_season=2026).game_id) == [1, 2]
     assert list(build_games(_tg(tg), pd.DataFrame(), res, st).game_id) == [1]
+
+
+def test_all_unknown_neutral_venues_listed_at_once():
+    tg = [(1, 2019, "2019-11-08", "OTT", "TBL", 3, 1), (2, 2019, "2019-11-09", "BOS", "NYR", 3, 1)]
+    res = _res([(1, "2019-11-08", "OTT", "TBL", 3, 1, "REG", True, "Moon Dome", "Europe/Stockholm"),
+                (2, "2019-11-09", "BOS", "NYR", 3, 1, "REG", True, "Mars Arena", "Europe/Stockholm")])
+    with pytest.raises(ValueError) as e:
+        _build(tg, res)
+    assert "Moon Dome" in str(e.value) and "Mars Arena" in str(e.value)

@@ -193,3 +193,32 @@ def test_inputs_only_shows_no_outcomes(tmp_path, monkeypatch):
     monkeypatch.setattr(sh, "EXPECTED_2025_GAMES", 1312)
     assert sh.run(str(tmp_path / "out"), inputs_only=True) == 1
     assert "not ok" in (tmp_path / "out" / "report.md").read_text()
+
+
+def test_frozen_goalie_only_seen_in_playoffs_is_unknown(monkeypatch):
+    games, tg, gg = league(seasons=(2022, 2023))
+    gid = tg[tg.season == 2022].game_id.iloc[0]
+    tg = tg.copy()
+    tg.loc[tg.game_id == gid, "playoff"] = True
+    extra = gg[gg.game_id == gid].iloc[:1].assign(goalie_id=888_888)
+    gg = pd.concat([gg, extra], ignore_index=True)
+    games.loc[games.season == 2023, "home_starter_id"] = 888_888
+    seen = {}
+    real = hr.expected_goals
+
+    def spy(g, t, k, params, unlock_locked=False):
+        seen["g"] = g.copy()
+        return real(g, t, k, params, unlock_locked=unlock_locked)
+
+    monkeypatch.setattr(hr, "expected_goals", spy)
+    sh.frozen_predictions(games, tg, gg, P, SIM, 2023, n_sims=20, seed=1)
+    assert seen["g"].home_starter_id.isna().all()
+
+
+def test_official_run_refuses_a_second_time(tmp_path, monkeypatch):
+    setup(tmp_path, monkeypatch, seasons=(2014, 2015, 2022, 2023, 2024, 2025), locked=False)
+    monkeypatch.setattr(sh, "load_holdout_inputs", lambda: pytest.fail("must stop before loading"))
+    (tmp_path / "work" / "holdout_predictions.parquet").write_text("x")
+    assert sh.run(str(tmp_path / "out"), sims=50) == 1
+    text = (tmp_path / "out" / "report.md").read_text()
+    assert "FAILED" in text and "already ran" in text and "2026-27" in text

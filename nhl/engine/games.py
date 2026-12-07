@@ -38,8 +38,9 @@ def _utc_offset_hours(tz: str, day) -> float:
 
 
 def build_games(team_games, goalie_games, results, starters, last_season=LAST_SEASON) -> pd.DataFrame:
-    """One row per regular-season game, seasons 2008 to `last_season` (default 2024). `goalie_games` is accepted for the agreed interface
-    (starters come from `starters`); `results` is the NHL score-feed history."""
+    """One row per regular-season game, seasons 2008 to `last_season` (default 2024).
+    `goalie_games` is accepted for the agreed interface (starters come from `starters`);
+    `results` is the NHL score-feed history."""
     tg = team_games[~team_games.playoff.astype(bool) & team_games.season.between(FIRST_SEASON, last_season)]
     side = ["game_id", "season", "game_date", "team", "goals_for"]
     g = tg[tg.is_home.astype(bool)][side].rename(columns={"team": "home", "goals_for": "home_goals"}).merge(
@@ -66,11 +67,13 @@ def build_games(team_games, goalie_games, results, starters, last_season=LAST_SE
     g["home_win"] = g.home_goals > g.away_goals
 
     # where each game is played
+    unknown = g[g.neutral & ~g.venue.isin(NEUTRAL_VENUES)].drop_duplicates("venue")
+    if len(unknown):
+        raise ValueError("unknown neutral venues, add them to NEUTRAL_VENUES: "
+                         + "; ".join(f"{v!r} (game {i})" for v, i in zip(unknown.venue, unknown.game_id)))
     lat, lon, tz = [], [], []
     for row in g.itertuples():
         if row.neutral:
-            if row.venue not in NEUTRAL_VENUES:
-                raise ValueError(f"unknown neutral venue {row.venue!r} (game {row.game_id}); add it to NEUTRAL_VENUES")
             (la, lo), z = NEUTRAL_VENUES[row.venue], row.venue_tz
         else:
             la, lo, z = arena_for(row.home, row.season)

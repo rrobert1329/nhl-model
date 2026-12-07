@@ -32,6 +32,7 @@ ARENAS: dict[str, list[tuple[int, int, float, float, str]]] = {
 # NHL venue name -> (lat, lon) for neutral-site regular-season games. The study run names any we missed.
 NEUTRAL_VENUES: dict[str, tuple[float, float]] = {
     "Ericsson Globe": (59.293, 18.083), "Avicii Arena": (59.293, 18.083),          # Stockholm
+    "Veikkaus Arena": (60.2052, 24.9257),  # Helsinki
     "Hartwall Arena": (60.205, 24.927), "Helsinki Ice Hall": (60.205, 24.927),     # Helsinki
     "O2 Arena": (50.105, 14.492), "O2 arena": (50.105, 14.492),                    # Prague
     "Nokia Arena": (61.495, 23.775), "Scandinavium": (57.700, 11.986),             # Tampere, Gothenburg

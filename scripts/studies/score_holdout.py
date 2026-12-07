@@ -94,7 +94,8 @@ def frozen_predictions(games, tg, gg, params, sim, season, n_sims, seed) -> pd.D
     A starter never seen in those games counts as a league-average goalie."""
     g = games[games.season == season].copy()
     tg, gg = tg[tg.season < season], gg[gg.season < season]
-    known = {_norm_id(x) for x in gg.goalie_id.dropna()}
+    reg = gg[~gg.game_id.isin(tg.game_id[tg.playoff.astype(bool)])]  # regular season only, as in expected_goals
+    known = {_norm_id(x) for x in reg.goalie_id.dropna()}
     for s in ("home", "away"):
         col = f"{s}_starter_id"
         g[col] = g[col].where(g[col].map(_norm_id).isin(known), pd.NA)
@@ -172,13 +173,16 @@ def build_report(d, base, dry_run, sims, have_info, data_lines=()) -> str:
         head = ["# Phase 3 scoring: the 2025-26 holdout", "", f"**{verdict_line(r1, r2)}**", "",
                 "Rules written down before any 2025-26 number was seen (D42). Only the home-team win chance is "
                 "graded."]
-    L = head + ["", f"Each game was simulated {sims:,} times. Model version: {hr.model_version()}.", "",
+    hist_versions = ", ".join(sorted(map(str, d.model_version.dropna().unique()))) if "model_version" in d else "-"
+    L = head + ["", f"Each game was simulated {sims:,} times. Model version today: {hr.model_version()}; "
+                f"versions in the pooled predictions: {hist_versions}.", "",
                 *data_lines,
                 "## What the numbers mean",
                 "- **Log loss**: how good the win chances are; lower is better (0.693 = a coin flip).",
                 f"- **Home rate** baseline: every game gets the same home-win chance, {base:.1%} "
                 f"(the home-win share of {settings.season_label(TUNE_FIRST)} to {settings.season_label(TUNE_LAST)}).",
-                "- **Frozen** baseline: the same model, but ratings stop at the end of last season and never update.",
+                "- **Frozen** baseline: the same model, but ratings are set once at the start of the season "
+                "(the usual carry-over from last season) and never update during it.",
                 "- **Share better**: the season's games are re-drawn at random 10,000 times; this is how often the "
                 f"model still beats the baseline. Rule 1 needs at least {NEED:.0%}.",
                 "- **Slope check**: do bigger predicted edges come true just as strongly as predicted? "
@@ -266,6 +270,10 @@ def _score(sims, seed, dry_run):
 def run(out: str, sims: int = 10_000, seed: int = 20261207, dry_run: bool = False, inputs_only: bool = False) -> int:
     folder = results_dir(out)
     try:
+        once = settings.WORK_DIR / "holdout_predictions.parquet"
+        if not (dry_run or inputs_only) and once.exists():
+            raise RuntimeError("the official 2025-26 scoring already ran (D42 allows one); "
+                               "a retune is judged on 2026-27")
         if inputs_only:
             text, ok = inputs_report(load_holdout_inputs()[0])
             (folder / "report.md").write_text(text)
