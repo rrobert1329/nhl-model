@@ -166,3 +166,10 @@ def test_all_unknown_neutral_venues_listed_at_once():
     with pytest.raises(ValueError) as e:
         _build(tg, res)
     assert "Moon Dome" in str(e.value) and "Mars Arena" in str(e.value)
+
+
+def test_results_home_team_must_match_team_games():
+    # goals come from the NHL feed by game id, so its home/away must be the same teams as MoneyPuck's
+    tg = [(1, 2015, "2015-10-10", "BOS", "NYR", 1, 2)]
+    with pytest.raises(ValueError, match="home/away differ"):
+        _build(tg, _res([(1, "2015-10-10", "NYR", "BOS", 2, 1, "REG")]))

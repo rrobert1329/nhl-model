@@ -57,6 +57,10 @@ def build_games(team_games, goalie_games, results, starters, last_season=LAST_SE
         raise ValueError(f"{len(missing)} games of {RESULTS_FROM}+ missing from results_history, e.g. {list(missing[:5])}")
     rr = r.reindex(g.game_id[scored])
     idx = g.index[scored]
+    swapped = (rr.home.to_numpy() != g.home[scored].to_numpy()) | (rr.away.to_numpy() != g.away[scored].to_numpy())
+    if swapped.any():  # goals are taken from the NHL feed by game id: its teams must be MoneyPuck's teams
+        raise ValueError(f"{int(swapped.sum())} games: home/away differ between team_games and results_history, "
+                         f"e.g. {list(g.game_id[scored][swapped][:5])}")
     g.loc[idx, "home_goals"], g.loc[idx, "away_goals"] = rr.home_goals.to_numpy(), rr.away_goals.to_numpy()
     g.loc[idx, "neutral"] = rr.neutral_site.fillna(False).astype(bool).to_numpy()
     g.loc[idx, "last_period"] = rr.last_period.to_numpy()
