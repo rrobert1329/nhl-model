@@ -16,7 +16,8 @@ from nhl.ingest.shots import check_goal_counts, slim_shots
 from scripts.studies import results_dir
 
 SEASONS = range(2015, 2025)  # the locked seasons are fetched only with --holdout
-HOLDOUT_SEASONS = [2025, 2026]  # 2026 is in progress: always re-downloaded, may not be published yet
+IN_PROGRESS = 2026
+HOLDOUT_SEASONS = [2025, IN_PROGRESS]  # 2026 is in progress: always re-downloaded, may not be published yet
 HEADER = "Holdout fetch (D42): lock lifted for fetching only."
 URL = "https://peter-tanner.com/moneypuck/downloads/shots_{season}.zip"
 
@@ -31,20 +32,26 @@ def run(out: str, get=requests.get, holdout: bool = False) -> int:
     tg = pd.read_parquet(tg_path)
     for s in HOLDOUT_SEASONS if holdout else SEASONS:
         dest = shots_dir / f"shots_slim_{s}.parquet"
-        if dest.exists() and not (holdout and s == 2026):
+        if dest.exists() and not (holdout and s == IN_PROGRESS):
             lines.append(f"- {s}: already saved, skipped.")
             continue
         try:
             with tempfile.TemporaryDirectory() as t:
                 slim = slim_shots(download(URL.format(season=s), Path(t) / f"shots_{s}.zip", get=get))
             # in-progress season: the shot file lags, so only check games it already has
-            note = check_goal_counts(slim, tg[tg.game_id.isin(slim.game_id)] if s == 2026 else tg, s)
+            chk = tg[tg.game_id.isin(slim.game_id)] if s == IN_PROGRESS else tg
+            n = chk[(chk.season == s) & ~chk.playoff].game_id.nunique()
+            if s == IN_PROGRESS and n == 0:  # an empty overlap would pass the check for nothing
+                raise ValueError("no game is in both the shot file and team_games, nothing was checked")
+            note = check_goal_counts(slim, chk, s)
+            if s == IN_PROGRESS:
+                note += f"; checked {n} games present in both files"
             shots_dir.mkdir(parents=True, exist_ok=True)
             slim.to_parquet(dest)
             lines.append(f"- {s}: saved {len(slim):,} shots from {slim.game_id.nunique():,} games. Goal check passed: {note}.")
         except requests.HTTPError as e:
-            if holdout and s == 2026 and e.response is not None and e.response.status_code == 404:
-                lines.append("- 2026: not published yet (WARN), skipped.")
+            if holdout and s == IN_PROGRESS and e.response is not None and e.response.status_code == 404:
+                lines.append(f"- {s}: not published yet (WARN), skipped.")
                 continue
             failed = True
             lines.append(f"- {s}: FAILED, nothing written. {e}")

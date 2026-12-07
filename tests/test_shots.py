@@ -257,7 +257,7 @@ def test_results_holdout_window_and_header(tmp_path, monkeypatch):
     setup_results(tmp_path, monkeypatch)
     rows = [dict(game_id=2025020001, game_date=dt.date(2025, 10, 10), team="TOR", playoff=False),
             dict(game_id=2025020002, game_date=dt.date(2025, 10, 11), team="TOR", playoff=False),
-            dict(game_id=2025020003, game_date=dt.date(2025, 10, 12), team="TOR", playoff=False),  # "today": not fetched
+            dict(game_id=2025020003, game_date=dt.date(2025, 10, 12), team="TOR", playoff=False),  # inside the 2-day safety gap: not fetched
             dict(game_id=2024020001, game_date=dt.date(2024, 10, 10), team="TOR", playoff=False)]  # old window
     pd.DataFrame(rows).to_parquet(tmp_path / "work" / "team_games.parquet")
     calls = []
@@ -268,6 +268,14 @@ def test_results_holdout_window_and_header(tmp_path, monkeypatch):
         return Resp(score_json(day, {"2025-10-10": [2025020001], "2025-10-11": [2025020002]}[day]))
 
     assert fetch_results.run(str(tmp_path / "o"), get=get, sleep=lambda s: None, holdout=True,
-                             today=dt.date(2025, 10, 12)) == 0
+                             today=dt.date(2025, 10, 13)) == 0
     assert calls == ["2025-10-10", "2025-10-11"]
     assert (tmp_path / "o" / "report.md").read_text().splitlines()[0] == "Holdout fetch (D42): lock lifted for fetching only."
+
+
+def test_holdout_2026_with_no_overlap_fails_and_saves_nothing(tmp_path, monkeypatch):
+    _holdout_setup(tmp_path, monkeypatch, tg_ids_2026=(30001,))  # shot file has game 20001 only
+    monkeypatch.setattr(fetch_shots, "download", _fake_shots())
+    assert fetch_shots.run(str(tmp_path / "o"), holdout=True) == 1
+    assert "2026: FAILED" in (tmp_path / "o" / "report.md").read_text()
+    assert not (tmp_path / "raw" / "shots" / "shots_slim_2026.parquet").exists()

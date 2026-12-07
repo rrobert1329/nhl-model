@@ -1,4 +1,4 @@
-"""Study: one-time history of NHL final results (regular season, 2015-10-01 to 2025-06-30; with --holdout 2025-07-01 to yesterday, D42) from the NHL API.
+"""Study: one-time history of NHL final results (regular season, 2015-10-01 to 2025-06-30; with --holdout 2025-07-01 to 2 days ago UTC, D42) from the NHL API.
 Saves raw/results_history.parquet; a re-run only fetches dates not saved yet. Exits 1 if any team_games game is missing.
 Usage: python -m scripts.studies.fetch_results --out <folder> [--holdout]
 """
@@ -24,7 +24,7 @@ def run(out: str, get=None, sleep=time.sleep, pause: float = 0.2, holdout: bool 
     tg = tg[~tg.playoff]
     first, last = FIRST, LAST
     if holdout:  # "today" is injectable for tests
-        first, last = HOLD_FIRST, (today or pd.Timestamp.now("UTC").date()) - pd.Timedelta(days=1)
+        first, last = HOLD_FIRST, (today or pd.Timestamp.now("UTC").date()) - pd.Timedelta(days=2)  # late US games are final by then
     dates = sorted(d for d in tg.game_date.unique() if first <= d <= last)
     path = settings.RAW_DIR / "results_history.parquet"
     have = pd.read_parquet(path) if path.exists() else pd.DataFrame(columns=COLS)
