@@ -40,4 +40,4 @@ None yet.
 16. **Phase 3 (D42), run order:** (1) study `fetch_shots` args `--holdout`; (2) `fetch_results --holdout`;
     (3) `score_holdout --inputs-only` (real 2025+ inputs load and are complete; no outcomes read); (4)
     `score_holdout --dry-run` (2023-24/2024-25 only), read it; (5) `score_holdout` official, **once**; (6) write the
-    outcome under D42 before changing anything. Outcome: pending.
+    outcome under D42 before changing anything. Outcome 2026-12-07: **FAIL** (rules 1 and 2; see D42). One retune allowed, idea not chosen yet; Phase 4 betting work waits.

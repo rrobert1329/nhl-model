@@ -364,3 +364,17 @@ any 2025-26 or 2026-27 number is seen).**
   unless 2025-26 has exactly 1,312 games and at most 1% of them lack a known starter. A `--inputs-only` run proves the
   real 2025+ inputs load and pass that check without reading any outcome. Holdout fetches done 2026-12-07: 2025 shots
   1,312 games (goal check 0.53% disagree), 2026 shots 481 games so far; results fetched to two days ago.
+- **Outcome 2026-12-07: PHASE 3 FAIL (rules 1 and 2).** Official run on GitHub (code c8ffc58, 10,000 simulations),
+  report on Drive `results/score_holdout_20261207_1854/report.md`.
+  - Rule 1, 2025-26 log loss: model 0.6889, home rate 0.6928, frozen 0.7052. Model better than frozen in 100.0% of
+    resamples, but better than home rate in only 75.5% (needs 95%): **fail**.
+  - Rule 2, 2023-2025 pooled (3,936 games): slope 0.814 (95% range 0.684-0.945, does not contain 1): **fail**;
+    level z = 0.12: pass. The model's chances are too extreme (overconfident).
+  - Seen-once seasons for comparison: 2023-24 0.6609, 2024-25 0.6611. 2026-27 to date (475 games, information only):
+    model 0.6546, home rate 0.6938, frozen 0.6581 (better than frozen in 87.0%).
+  - 2025-26 was a hard season for every method: the home-rate baseline's 0.6928 is almost a coin flip, so home teams
+    won only about half their games, and the frozen ratings did worse than no ratings at all.
+  - Checked after the run (data, not tuning): the NHL feed's home/away teams agree with MoneyPuck's for every game
+    2015-2026 (new permanent check in `build_games`), so the result is not a swapped-teams data error.
+  - Next under D42: one retune is allowed, with its idea and reason written here first, values picked on 2015-2022
+    only, judged on 2026-27 to date. Phase 4's betting work waits. Awaiting Ryne's decision on the retune idea.
