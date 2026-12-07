@@ -331,3 +331,32 @@ fitted numbers come from the fit_latergame study and are logged when it runs).**
   overtime chance, puck lines and totals are marked known-biased (overtime ~2.5 points low, late empty-net games ~2.5
   points low on the tuning seasons). A redesign is a separate future decision with its own bar written in advance,
   and must say that the 2015-2022 realism numbers have already been seen.
+
+**D42. 2026-12-07 - Phase 3 pass/fail rules (agreed with Ryne in a grilling session; written and committed before
+any 2025-26 or 2026-27 number is seen).**
+- What is graded: the home-team win chance (moneyline) only (D41 fallback). Overtime chance, puck line, totals and
+  exact scores are shown in the report, labelled "not graded, known biased".
+- Baselines: (a) **home rate** - every game gets the same home-win chance, the home win rate of the tuning seasons
+  2015-16 to 2022-23; (b) **frozen ratings** - the same engine and settings, but each season uses only games from
+  earlier seasons, so team and goalie ratings never update during the season (home ice and back-to-back stay on).
+  A starter the frozen tables have never seen counts as a league-average goalie. Both go through the same simulator.
+- Rule 1, beats the baselines: on **2025-26 alone**, the model's log loss is lower than each baseline's, and a paired
+  bootstrap (10,000 resamples of the games) has the model better in **at least 95%** of resamples, against each
+  baseline separately.
+- Rule 2, calibrated: on **2023-24, 2024-25 and 2025-26 pooled** (about 3,900 games), both luck-aware checks pass:
+  slope - fit "won" on the log-odds of the predicted chance; the 95% interval of the slope must contain 1;
+  level - z = (actual home wins - predicted home wins) / sqrt(sum of p(1-p)); |z| must be at most 1.96.
+  The report also shows 5-point bins with each bin's gap and its luck band (Ryne's 2-point target is read from that
+  chart, not judged: one season cannot measure 2 points, simulation showed a perfect model would fail a 2-point bin
+  rule ~98% of the time).
+- 2023-24 and 2024-25 log losses are reported next to 2025-26, labelled "seen once (D25)". 2026-27 to date is
+  information only.
+- The lock (D21) is lifted for exactly this: fetching 2025-26 and 2026-27 shots and results, and one official scoring
+  run. Before it, a dry run on 2023-24/2024-25 only (never loads 2025+) proves the code end to end.
+- If 2025-26 fails either rule: **one retune** is allowed. It may change any setting or adjustment, but values are
+  re-picked on 2015-2022 by the same D25 keep/drop rule; the idea and its reason are written here first. The retuned
+  model is judged on **2026-27 games to date** (Ryne: go ahead with what is available, knowing it is small):
+  lower log loss than both baselines plus the two calibration checks on those games; the 95% bootstrap is run and
+  reported but does not decide (weaker test, said so). 2025-26 is re-scored and labelled "seen".
+- If the retune fails too: stop. Phase 4's betting work does not start; anything further is a new decision.
+- Undo: none for the result; a rule can only change by a new decision written before new numbers.
