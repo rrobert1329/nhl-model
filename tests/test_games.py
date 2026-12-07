@@ -149,3 +149,11 @@ def test_every_team_resolves_every_season_it_existed():
                     arena_for(team, season)
             else:
                 arena_for(team, season)
+
+
+def test_last_season_keyword_keeps_2026_rows_default_still_drops_them():
+    tg = [(1, 2024, "2024-10-10", "BOS", "NYR", 1, 2), (2, 2026, "2026-10-10", "BOS", "NYR", 3, 2)]
+    res = _res([(1, "2024-10-10", "BOS", "NYR", 1, 2, "REG"), (2, "2026-10-10", "BOS", "NYR", 3, 2, "REG")])
+    st = pd.DataFrame({"game_id": [], "team": [], "starter_id": []}).astype({"starter_id": "Int64"})
+    assert list(build_games(_tg(tg), pd.DataFrame(), res, st, last_season=2026).game_id) == [1, 2]
+    assert list(build_games(_tg(tg), pd.DataFrame(), res, st).game_id) == [1]

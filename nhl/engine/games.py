@@ -37,10 +37,10 @@ def _utc_offset_hours(tz: str, day) -> float:
     return ZoneInfo(tz).utcoffset(datetime(day.year, day.month, day.day, 12)).total_seconds() / 3600
 
 
-def build_games(team_games, goalie_games, results, starters) -> pd.DataFrame:
-    """One row per regular-season game, seasons 2008-2024. `goalie_games` is accepted for the agreed interface
+def build_games(team_games, goalie_games, results, starters, last_season=LAST_SEASON) -> pd.DataFrame:
+    """One row per regular-season game, seasons 2008 to `last_season` (default 2024). `goalie_games` is accepted for the agreed interface
     (starters come from `starters`); `results` is the NHL score-feed history."""
-    tg = team_games[~team_games.playoff.astype(bool) & team_games.season.between(FIRST_SEASON, LAST_SEASON)]
+    tg = team_games[~team_games.playoff.astype(bool) & team_games.season.between(FIRST_SEASON, last_season)]
     side = ["game_id", "season", "game_date", "team", "goals_for"]
     g = tg[tg.is_home.astype(bool)][side].rename(columns={"team": "home", "goals_for": "home_goals"}).merge(
         tg[~tg.is_home.astype(bool)][["game_id", "team", "goals_for"]].rename(

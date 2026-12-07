@@ -181,3 +181,93 @@ def test_results_carry_venue_fields_and_refetch_old_file(tmp_path, monkeypatch):
     assert r.loc[2023020001, "neutral_site"] and r.loc[2023020001, "venue_tz"] == "Europe/Stockholm"
     assert r.loc[2023020001, "venue"] == "Avicii Arena"
     assert not r.loc[2023020002, "neutral_site"]
+
+
+# ---- holdout switch (D42) ----
+def _http404():
+    import requests
+    r = requests.Response()
+    r.status_code = 404
+    return requests.HTTPError("404 Not Found", response=r)
+
+
+def _holdout_setup(tmp_path, monkeypatch, tg_ids_2026=(20001, 20002)):
+    monkeypatch.setattr(settings, "RAW_DIR", tmp_path / "raw")
+    monkeypatch.setattr(settings, "WORK_DIR", tmp_path / "work")
+    (tmp_path / "work").mkdir()
+    pd.concat([team_games([20001], 2025), team_games(tg_ids_2026, 2026)]).to_parquet(tmp_path / "work" / "team_games.parquet")
+
+
+def _fake_shots(fail2026=None, calls=None):
+    def fake_download(url, dest, get=None):
+        s = 2025 if "2025" in url else 2026
+        if calls is not None:
+            calls.append(s)
+        if s == 2026 and fail2026:
+            raise fail2026
+        rows = shot_rows(20001)
+        for r in rows:
+            r["season"] = s
+        return make_zip(dest, rows)
+    return fake_download
+
+
+def test_holdout_seasons_are_2025_and_2026():
+    assert fetch_shots.HOLDOUT_SEASONS == [2025, 2026]
+
+
+def test_holdout_2026_404_is_warn_and_exit_0(tmp_path, monkeypatch):
+    _holdout_setup(tmp_path, monkeypatch)
+    monkeypatch.setattr(fetch_shots, "download", _fake_shots(fail2026=_http404()))
+    assert fetch_shots.run(str(tmp_path / "out"), holdout=True) == 0
+    rep = (tmp_path / "out" / "report.md").read_text()
+    assert rep.splitlines()[0] == "Holdout fetch (D42): lock lifted for fetching only."
+    assert "2026: not published yet" in rep
+    assert (tmp_path / "raw" / "shots" / "shots_slim_2025.parquet").exists()
+
+
+def test_holdout_2026_other_error_and_2025_404_fail(tmp_path, monkeypatch):
+    _holdout_setup(tmp_path, monkeypatch)
+    monkeypatch.setattr(fetch_shots, "download", _fake_shots(fail2026=IOError("boom")))
+    assert fetch_shots.run(str(tmp_path / "o1"), holdout=True) == 1
+    (tmp_path / "raw" / "shots" / "shots_slim_2025.parquet").unlink(missing_ok=True)  # force a 2025 download
+    def d(url, dest, get=None):
+        raise _http404()
+    monkeypatch.setattr(fetch_shots, "download", d)
+    assert fetch_shots.run(str(tmp_path / "o2"), holdout=True) == 1
+
+
+def test_holdout_2026_is_redownloaded_and_checks_only_games_in_shot_file(tmp_path, monkeypatch):
+    _holdout_setup(tmp_path, monkeypatch)  # team_games has game 20002 too; the shot file does not (lagging)
+    calls = []
+    monkeypatch.setattr(fetch_shots, "download", _fake_shots(calls=calls))
+    assert fetch_shots.run(str(tmp_path / "o1"), holdout=True) == 0
+    assert fetch_shots.run(str(tmp_path / "o2"), holdout=True) == 0
+    assert calls == [2025, 2026, 2026]  # 2025 cached the second time, 2026 fetched again
+
+
+def test_holdout_2025_still_fails_on_missing_game(tmp_path, monkeypatch):
+    _holdout_setup(tmp_path, monkeypatch)
+    pd.concat([team_games([20001, 20002], 2025), team_games([20001], 2026)]).to_parquet(tmp_path / "work" / "team_games.parquet")
+    monkeypatch.setattr(fetch_shots, "download", _fake_shots())
+    assert fetch_shots.run(str(tmp_path / "o"), holdout=True) == 1
+
+
+def test_results_holdout_window_and_header(tmp_path, monkeypatch):
+    setup_results(tmp_path, monkeypatch)
+    rows = [dict(game_id=2025020001, game_date=dt.date(2025, 10, 10), team="TOR", playoff=False),
+            dict(game_id=2025020002, game_date=dt.date(2025, 10, 11), team="TOR", playoff=False),
+            dict(game_id=2025020003, game_date=dt.date(2025, 10, 12), team="TOR", playoff=False),  # "today": not fetched
+            dict(game_id=2024020001, game_date=dt.date(2024, 10, 10), team="TOR", playoff=False)]  # old window
+    pd.DataFrame(rows).to_parquet(tmp_path / "work" / "team_games.parquet")
+    calls = []
+
+    def get(url, timeout=30):
+        calls.append(url.rsplit("/", 1)[1])
+        day = url.rsplit("/", 1)[1]
+        return Resp(score_json(day, {"2025-10-10": [2025020001], "2025-10-11": [2025020002]}[day]))
+
+    assert fetch_results.run(str(tmp_path / "o"), get=get, sleep=lambda s: None, holdout=True,
+                             today=dt.date(2025, 10, 12)) == 0
+    assert calls == ["2025-10-10", "2025-10-11"]
+    assert (tmp_path / "o" / "report.md").read_text().splitlines()[0] == "Holdout fetch (D42): lock lifted for fetching only."

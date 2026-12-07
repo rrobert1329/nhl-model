@@ -1,6 +1,6 @@
-"""Study: one-time history of NHL final results (regular season, 2015-10-01 to 2025-06-30) from the NHL API.
+"""Study: one-time history of NHL final results (regular season, 2015-10-01 to 2025-06-30; with --holdout 2025-07-01 to yesterday, D42) from the NHL API.
 Saves raw/results_history.parquet; a re-run only fetches dates not saved yet. Exits 1 if any team_games game is missing.
-Usage: python -m scripts.studies.fetch_results --out <folder>
+Usage: python -m scripts.studies.fetch_results --out <folder> [--holdout]
 """
 import argparse
 import sys
@@ -13,14 +13,19 @@ from nhl.ingest.nhl_api import fetch_json, parse_scores
 from scripts.studies import results_dir
 
 FIRST, LAST = pd.Timestamp("2015-10-01").date(), pd.Timestamp("2025-06-30").date()
+HOLD_FIRST = pd.Timestamp("2025-07-01").date()
+HEADER = "Holdout fetch (D42): lock lifted for fetching only."
 COLS = ["game_id", "game_date", "home", "away", "home_goals", "away_goals", "last_period", "neutral_site", "venue", "venue_tz"]
 
 
-def run(out: str, get=None, sleep=time.sleep, pause: float = 0.2) -> int:
+def run(out: str, get=None, sleep=time.sleep, pause: float = 0.2, holdout: bool = False, today=None) -> int:
     folder = results_dir(out)
     tg = pd.read_parquet(settings.WORK_DIR / "team_games.parquet")
     tg = tg[~tg.playoff]
-    dates = sorted(d for d in tg.game_date.unique() if FIRST <= d <= LAST)
+    first, last = FIRST, LAST
+    if holdout:  # "today" is injectable for tests
+        first, last = HOLD_FIRST, (today or pd.Timestamp.now("UTC").date()) - pd.Timedelta(days=1)
+    dates = sorted(d for d in tg.game_date.unique() if first <= d <= last)
     path = settings.RAW_DIR / "results_history.parquet"
     have = pd.read_parquet(path) if path.exists() else pd.DataFrame(columns=COLS)
     if not set(COLS) <= set(have.columns):  # saved before the venue columns existed: fetch everything again
@@ -49,8 +54,8 @@ def run(out: str, get=None, sleep=time.sleep, pause: float = 0.2) -> int:
     save()
     res = pd.concat(parts, ignore_index=True).drop_duplicates("game_id")
     res["season"] = res.game_id // 1_000_000
-    missing = sorted(set(tg[tg.game_date.between(FIRST, LAST)].game_id) - set(res.game_id))  # only dates we fetched
-    text = ["# NHL results history", "", f"Fetched {len(todo)} new dates ({len(done)} already saved). {len(res)} games in total.",
+    missing = sorted(set(tg[tg.game_date.between(first, last)].game_id) - set(res.game_id))  # only dates we fetched
+    text = ([HEADER, ""] if holdout else []) + ["# NHL results history", "", f"Fetched {len(todo)} new dates ({len(done)} already saved). {len(res)} games in total.",
             "", "Games per season:", "", "```", res.groupby("season").size().to_string(), "```", "",
             "Games by how they ended (REG = regulation, OT, SO = shootout):", "", "```", res.last_period.value_counts().to_string(), "```", ""]
     text.append(f"FAILED: {len(missing)} team_games games are missing from the results: {missing[:50]}" if missing
@@ -62,5 +67,7 @@ def run(out: str, get=None, sleep=time.sleep, pause: float = 0.2) -> int:
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--out", required=True)
+    p.add_argument("--holdout", action="store_true")
     p.add_argument("args", nargs="*")
-    sys.exit(run(p.parse_args().out))
+    a = p.parse_args()
+    sys.exit(run(a.out, holdout=a.holdout))
