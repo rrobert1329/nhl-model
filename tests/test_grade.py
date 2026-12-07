@@ -32,7 +32,7 @@ def test_bootstrap_clearly_better_model_passes():
 
 def test_calibration_perfect_model_usually_passes():
     rng = np.random.default_rng(3)
-    passes = sum(grade.calibration_checks(*(lambda s: (s[0], s[1]))(_season(rng)))["passed"] for _ in range(200))
+    passes = sum(grade.calibration_checks(*_season(rng))["passed"] for _ in range(200))
     assert passes >= 170
 
 
@@ -55,4 +55,14 @@ def test_calibration_catches_level_shift():
 def test_bins_table_luck_band():
     t = grade.bins_table(np.full(100, 0.6), np.arange(100) < 60)
     assert len(t) == 1
+    assert t.low[0] == pytest.approx(0.60)
     assert t.luck_band[0] == pytest.approx(0.096, abs=0.001)
+
+
+def test_nan_empty_or_mismatched_inputs_raise():
+    p, y = np.array([0.5, np.nan]), np.array([1, 0])
+    for call in (lambda: grade.bootstrap_share_better(p, p, y, n=10), lambda: grade.calibration_checks(p, y),
+                 lambda: grade.bins_table(p, y), lambda: grade.bins_table([], []),
+                 lambda: grade.calibration_checks([0.5, 0.6], [1])):
+        with pytest.raises(ValueError):
+            call()
