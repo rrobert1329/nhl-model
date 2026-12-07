@@ -52,6 +52,7 @@ NEUTRAL_VENUES: dict[str, tuple[float, float]] = {
     "Ohio Stadium": (40.0017, -83.0197), "T-Mobile Park": (47.5914, -122.3325),
     "Wrigley Field": (41.9484, -87.6553),
     "Nissan Stadium": (36.166, -86.771), "MetLife Stadium": (40.814, -74.074),
+    "Princess Auto Stadium": (49.8075, -97.1426),  # Winnipeg; formerly Investors Group Field
 }
 
 
