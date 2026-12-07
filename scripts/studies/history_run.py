@@ -11,6 +11,7 @@ import numpy as np
 import pandas as pd
 
 from nhl import settings
+from nhl.grade import log_loss
 from nhl.engine.games import build_games, starters_from_shots
 from nhl.engine.ratings import DEFAULT_PARAMS_PATH, RatingParams, expected_goals
 from nhl.engine.simulate import MAX_GOALS, remove_en, simulate
@@ -82,12 +83,6 @@ def predict(games, tg, gg, params, sim, n_sims, seed, chunk=1000) -> pd.DataFram
     out = out.join(pd.concat(parts))
     out["model_version"] = model_version()
     return out
-
-
-def log_loss(p, y) -> float:
-    p = np.clip(np.asarray(p, float), 1e-6, 1 - 1e-6)
-    y = np.asarray(y, bool).astype(float)
-    return float(-np.mean(y * np.log(p) + (1 - y) * np.log(1 - p)))
 
 
 def calibration_table(p, y) -> pd.DataFrame:
