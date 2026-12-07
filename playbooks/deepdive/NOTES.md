@@ -37,4 +37,7 @@ None yet.
     22.6% real) and games with an empty-net goal run low (25% vs 27-32% real, same definition). Empty-net goals drift
     0.150 -> 0.179 per team-game from the tuning to the check seasons. One suspect: the pulled goalie is redrawn each
     minute instead of staying pulled. Affects p_ot, puck line and totals near a tie; win chance is fine.
-16. **Next: Phase 3:** grade the history predictions (accuracy test vs baselines; locked 2025-26 scored once).
+16. **Phase 3 (D42), run order:** (1) study `fetch_shots` args `--holdout`; (2) `fetch_results --holdout`;
+    (3) `score_holdout --inputs-only` (real 2025+ inputs load and are complete; no outcomes read); (4)
+    `score_holdout --dry-run` (2023-24/2024-25 only), read it; (5) `score_holdout` official, **once**; (6) write the
+    outcome under D42 before changing anything. Outcome: pending.

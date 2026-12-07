@@ -69,7 +69,13 @@ Goalie and odds inputs: not built yet (phases 4-5). The engine (phase 2) is buil
    (Drive `work/`) plus a realism report. In it `home_xg`/`away_xg` are the ratings' expected goals (empty-net
    goals included) and `home_xg_sim`/`away_xg_sim` are what the simulator was fed (minus the offset, floor 0.5 per 60). Totals come from the simulated score grid. Phase 3 grades that file.
 8. **Seasons rule (D21):** warm-up 2008-2014, tune 2015-2022, check 2023-2024. Season 2025 (2025-26) is locked: the
-   code refuses to predict it, and no file holds a 2025-26 prediction.
+   code refuses to predict it unless a study unlocks it on purpose (D42: Phase 3's one official scoring run only).
+9. **Phase 3 grade (D42):** `scripts/studies/score_holdout.py` grades the home-win chance only (overtime, puck line,
+   totals and exact scores are shown as "not graded, known biased", D41). Baselines: home rate (2015-2022 home win
+   rate for every game) and frozen ratings (earlier seasons only, no in-season updates). Rule 1: on 2025-26 alone the
+   model's log loss is lower than both, and better in at least 95% of 10,000 paired bootstrap resamples. Rule 2:
+   calibration slope interval contains 1 and |level z| <= 1.96 on 2023-2025 pooled. A failed grade allows one retune
+   (D42), judged on 2026-27 to date. Report on Drive `results/score_holdout_<time>/report.md`.
 
 ## 7. Steps
 
