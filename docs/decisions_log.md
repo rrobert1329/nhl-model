@@ -360,3 +360,7 @@ any 2025-26 or 2026-27 number is seen).**
   reported but does not decide (weaker test, said so). 2025-26 is re-scored and labelled "seen".
 - If the retune fails too: stop. Phase 4's betting work does not start; anything further is a new decision.
 - Undo: none for the result; a rule can only change by a new decision written before new numbers.
+- Added 2026-12-07 before any run (data checks, not grading rules): the official run stops (exit 1, nothing scored)
+  unless 2025-26 has exactly 1,312 games and at most 1% of them lack a known starter. A `--inputs-only` run proves the
+  real 2025+ inputs load and pass that check without reading any outcome. Holdout fetches done 2026-12-07: 2025 shots
+  1,312 games (goal check 0.53% disagree), 2026 shots 481 games so far; results fetched to two days ago.
