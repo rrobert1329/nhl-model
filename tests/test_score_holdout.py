@@ -1,0 +1,154 @@
+import numpy as np
+import pandas as pd
+import pytest
+
+from nhl import settings
+from nhl.engine.ratings import DEFAULT_PARAMS_PATH, RatingParams
+from scripts.studies import history_run as hr
+from scripts.studies import score_holdout as sh
+from tests.test_history_run import SIM, league
+
+P = RatingParams.load(DEFAULT_PARAMS_PATH)
+
+
+def setup(tmp_path, monkeypatch, seasons, locked=True):
+    """Fake inputs: a small league; work/history_predictions.parquet written; loaders patched."""
+    games, tg, gg = league(seasons=seasons)
+    monkeypatch.setattr(settings, "WORK_DIR", tmp_path / "work")
+    (tmp_path / "work").mkdir()
+    # stands in for history_predictions.parquet: the model's 2023/2024 numbers from a tiny real run
+    hr.predict(games[games.season <= 2024], tg, gg, P, SIM, n_sims=50, seed=0, seasons=[2023, 2024]).to_parquet(tmp_path / "work" / "history_predictions.parquet", index=False)
+    if locked:
+        monkeypatch.setattr(hr, "load_inputs", lambda: (games, tg, gg, None))
+        monkeypatch.setattr(sh, "load_holdout_inputs", lambda: pytest.fail("dry run must not use the unlocked loader"))
+    else:
+        monkeypatch.setattr(sh, "load_holdout_inputs", lambda: (games, tg, gg, None))
+    return games, tg, gg
+
+
+def test_predict_defaults_still_refuse_2025():
+    games, tg, gg = league(seasons=(2014, 2024, 2025))
+    with pytest.raises(ValueError, match="2025"):
+        hr.predict(games, tg, gg, P, SIM, n_sims=20, seed=1)
+
+
+def test_predict_unlocked_keeps_only_asked_seasons():
+    games, tg, gg = league(seasons=(2014, 2024, 2025))
+    out = hr.predict(games, tg, gg, P, SIM, n_sims=20, seed=1, seasons=[2025], unlock=True)
+    assert set(out.season) == {2025} and len(out) == (games.season == 2025).sum()
+
+
+def test_dry_run_refuses_2025_rows(tmp_path, monkeypatch):
+    setup(tmp_path, monkeypatch, seasons=(2014, 2015, 2023, 2024, 2025))
+    assert sh.run(str(tmp_path / "out"), sims=50, dry_run=True) == 1
+    assert "locked" in (tmp_path / "out" / "report.md").read_text()
+    assert not (tmp_path / "work" / "holdout_predictions.parquet").exists()
+
+
+def test_dry_run_end_to_end(tmp_path, monkeypatch):
+    setup(tmp_path, monkeypatch, seasons=(2014, 2015, 2022, 2023, 2024))
+    assert sh.run(str(tmp_path / "out"), sims=50, dry_run=True) == 0
+    text = (tmp_path / "out" / "report.md").read_text()
+    assert "DRY RUN - 2023-24/2024-25 only, no verdict" in text and "PHASE 3:" not in text
+    assert "seen once (D25)" in text and "information only" in text and "known biased" in text
+    assert sorted(p.name for p in (tmp_path / "out").iterdir()) == ["report.md"]
+    assert not (tmp_path / "work" / "holdout_predictions.parquet").exists()
+
+
+def test_frozen_never_sees_season_or_later(monkeypatch):
+    games, tg, gg = league(seasons=(2014, 2022, 2023, 2024))
+    seen = []
+    real = hr.expected_goals
+
+    def spy(g, t, k, params, unlock_locked=False):
+        seen.append((g.season.min(), g.season.max(), t.season.max(), k.season.max(), unlock_locked))
+        return real(g, t, k, params, unlock_locked=unlock_locked)
+
+    monkeypatch.setattr(hr, "expected_goals", spy)
+    out = sh.frozen_predictions(games, tg, gg, P, SIM, 2023, n_sims=20, seed=1)
+    assert seen == [(2023, 2023, 2022, 2022, False)]
+    assert list(out.columns) == ["game_id", "p_home_win"] and len(out) == (games.season == 2023).sum()
+
+
+def test_frozen_unknown_starters_become_missing(monkeypatch):
+    games, tg, gg = league(seasons=(2022, 2023))
+    games.loc[games.season == 2023, "home_starter_id"] = 999_999   # never seen before 2023
+    seen = {}
+    real = hr.expected_goals
+
+    def spy(g, t, k, params, unlock_locked=False):
+        seen["g"] = g.copy()
+        return real(g, t, k, params, unlock_locked=unlock_locked)
+
+    monkeypatch.setattr(hr, "expected_goals", spy)
+    sh.frozen_predictions(games, tg, gg, P, SIM, 2023, n_sims=20, seed=1)
+    assert seen["g"].home_starter_id.isna().all()
+    assert seen["g"].away_starter_id.notna().any()    # known goalies stay
+
+
+def test_home_rate_uses_2015_to_2022_only():
+    g = pd.DataFrame({"season": [2014, 2015, 2022, 2023, 2025], "home_win": [False, True, False, False, False]})
+    assert sh.home_rate(g) == 0.5
+    with pytest.raises(ValueError):
+        sh.home_rate(g[g.season > 2022])
+
+
+def test_verdict_fails_when_model_equals_frozen():
+    rng = np.random.default_rng(0)
+    p = rng.uniform(0.3, 0.7, 2000)
+    d = pd.DataFrame({"season": 2025, "p_model": p, "p_frozen": p, "p_home": 0.55, "y": rng.random(2000) < p})
+    rows = sh.rule1_rows(d)
+    assert not sh.rule1_passed(rows)
+    assert sh.verdict_line(False, True) == "PHASE 3: FAIL (rule 1)"
+    assert sh.verdict_line(True, False) == "PHASE 3: FAIL (rule 2)"
+    assert sh.verdict_line(False, False) == "PHASE 3: FAIL (rules 1 and 2)"
+    assert sh.verdict_line(True, True) == "PHASE 3: PASS"
+
+
+def test_official_without_2026_says_not_available(tmp_path, monkeypatch):
+    setup(tmp_path, monkeypatch, seasons=(2014, 2015, 2022, 2023, 2024, 2025), locked=False)
+    assert sh.run(str(tmp_path / "out"), sims=50) == 0
+    text = (tmp_path / "out" / "report.md").read_text()
+    assert "not available" in text and ("PHASE 3: PASS" in text or "PHASE 3: FAIL" in text)
+    for f in (tmp_path / "out" / "holdout_predictions.parquet", tmp_path / "work" / "holdout_predictions.parquet"):
+        df = pd.read_parquet(f)
+        assert set(df.season) == {2025} and {"p_home_win", "p_frozen", "p_home_rate"} <= set(df.columns)
+
+
+def test_official_raises_when_history_misses_a_game(tmp_path, monkeypatch):
+    games, _, _ = setup(tmp_path, monkeypatch, seasons=(2014, 2015, 2022, 2023, 2024, 2025), locked=False)
+    f = tmp_path / "work" / "history_predictions.parquet"
+    pd.read_parquet(f).iloc[1:].to_parquet(f, index=False)
+    assert sh.run(str(tmp_path / "out"), sims=50) == 1
+    assert "missing from history_predictions" in (tmp_path / "out" / "report.md").read_text()
+
+
+def test_holdout_loader_trims_dates_and_drops_2026_without_shots(tmp_path, monkeypatch):
+    raw, work = tmp_path / "raw", tmp_path / "work"
+    (raw / "shots").mkdir(parents=True), work.mkdir()
+    monkeypatch.setattr(settings, "RAW_DIR", raw)
+    monkeypatch.setattr(settings, "WORK_DIR", work)
+    tg = pd.DataFrame({"game_id": [1, 2, 3], "season": [2025, 2026, 2026],
+                       "game_date": pd.to_datetime(["2026-03-01", "2026-11-01", "2026-12-06"]).date})
+    tg.to_parquet(work / "team_games.parquet"), tg.to_parquet(work / "goalie_games.parquet")
+    pd.DataFrame({"game_id": [1, 2], "game_date": ["2026-03-01", "2026-11-01"]}).to_parquet(
+        raw / "results_history.parquet")
+    shots = pd.DataFrame({"game_id": [1], "goalie_id": [8], "period": 1, "game_seconds": 5, "is_home": True,
+                          "home": "AAA", "away": "BBB"})
+    for s in range(2015, 2026):
+        shots.to_parquet(raw / "shots" / f"shots_slim_{s}.parquet")
+    seen = {}
+
+    def fake_build(t, g, r, st, last_season):
+        seen.update(t=t, g=g, last=last_season)
+        return pd.DataFrame({"season": t.season})
+
+    monkeypatch.setattr(sh, "build_games", fake_build)
+    sh.load_holdout_inputs()
+    assert seen["last"] == 2026 and list(seen["t"].game_id) == [1] and list(seen["g"].game_id) == [1]
+    shots.to_parquet(raw / "shots" / "shots_slim_2026.parquet")
+    sh.load_holdout_inputs()
+    assert list(seen["t"].game_id) == [1, 2]   # game 3 is after the last result date
+    (raw / "shots" / "shots_slim_2020.parquet").unlink()
+    with pytest.raises(FileNotFoundError, match="shots_slim_2020"):
+        sh.load_holdout_inputs()

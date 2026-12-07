@@ -35,3 +35,5 @@ def test_study_workflow_parses():
     push = [s for s in job["steps"] if "drive_sync.sh push-results" in s.get("run", "")]
     assert len(push) == 1 and push[0]["if"] == "always()"
     assert any("drive_sync.sh pull-study" in s.get("run", "") for s in job["steps"])
+    assert "score_holdout" in wf["on"]["workflow_dispatch"]["inputs"]["study"]["options"]
+    assert "holdout_predictions.parquet" in (WF.parents[1] / "scripts" / "drive_sync.sh").read_text()

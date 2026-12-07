@@ -56,15 +56,19 @@ def load_inputs():
     return games, tg, gg, shots
 
 
-def predict(games, tg, gg, params, sim, n_sims, seed, chunk=1000) -> pd.DataFrame:
-    """One row per game of seasons 2015-2024: expected goals, then simulated chances.
+def predict(games, tg, gg, params, sim, n_sims, seed, chunk=1000, seasons=None, unlock=False) -> pd.DataFrame:
+    """One row per game of seasons 2015-2024 (or of `seasons`): expected goals, then simulated chances.
+    unlock=True (Phase 3 scoring only, D42) lets 2025+ games through; tg/gg still feed the ratings from 2008 on.
     home_xg / away_xg = the ratings' expected goals per 60, empty-net goals INCLUDED.
     (Totals come from the simulated score grid, not from these.)
     home_xg_sim / away_xg_sim = those minus the empty-net offset (floor 0.5): what the simulator was actually fed,
     because it adds its own empty-net goals (D38)."""
-    refuse_locked(games)
-    g = games[games.season.between(TUNE_FIRST, CHECK_LAST)]
-    xg = expected_goals(g, tg, gg, params).reset_index(drop=True)
+    if unlock and seasons is None:
+        raise ValueError("unlock=True needs the seasons to predict")
+    if not unlock:
+        refuse_locked(games)
+    g = games[games.season.isin(seasons) if seasons is not None else games.season.between(TUNE_FIRST, CHECK_LAST)]
+    xg = expected_goals(g, tg, gg, params, unlock_locked=unlock).reset_index(drop=True)
     cols = ["game_id", "season", "game_date", "home", "away", "home_xg", "away_xg"]
     out = xg[cols].copy()
     bad = out[out.home_xg.isna() | out.away_xg.isna()]

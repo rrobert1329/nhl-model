@@ -7,7 +7,7 @@ on:
       study:
         description: "Which study script to run (scripts/studies/<name>.py)"
         type: choice
-        options: [probe_sources, fetch_shots, fetch_results, fit_latergame, tune_ratings, history_run]
+        options: [probe_sources, fetch_shots, fetch_results, fit_latergame, tune_ratings, history_run, score_holdout]
       args:
         description: "Extra arguments for the script (optional)"
         type: string
