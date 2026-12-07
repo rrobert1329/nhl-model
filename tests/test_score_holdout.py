@@ -23,6 +23,7 @@ def setup(tmp_path, monkeypatch, seasons, locked=True):
         monkeypatch.setattr(sh, "load_holdout_inputs", lambda: pytest.fail("dry run must not use the unlocked loader"))
     else:
         monkeypatch.setattr(sh, "load_holdout_inputs", lambda: (games, tg, gg, None))
+        monkeypatch.setattr(sh, "EXPECTED_2025_GAMES", int((games.season == 2025).sum()))  # small fake league
     return games, tg, gg
 
 
@@ -152,3 +153,43 @@ def test_holdout_loader_trims_dates_and_drops_2026_without_shots(tmp_path, monke
     (raw / "shots" / "shots_slim_2020.parquet").unlink()
     with pytest.raises(FileNotFoundError, match="shots_slim_2020"):
         sh.load_holdout_inputs()
+
+
+def test_official_stops_on_short_or_starterless_2025(tmp_path, monkeypatch):
+    games, _, _ = setup(tmp_path, monkeypatch, seasons=(2014, 2015, 2022, 2023, 2024, 2025), locked=False)
+    monkeypatch.setattr(sh, "frozen_predictions", lambda *a, **k: pytest.fail("scored despite incomplete inputs"))
+    monkeypatch.setattr(sh, "EXPECTED_2025_GAMES", 1312)
+    assert sh.run(str(tmp_path / "out"), sims=50) == 1
+    assert "expected exactly 1,312" in (tmp_path / "out" / "report.md").read_text()
+    assert sorted(p.name for p in (tmp_path / "out").iterdir()) == ["report.md"]
+    assert not (tmp_path / "work" / "holdout_predictions.parquet").exists()
+    monkeypatch.setattr(sh, "EXPECTED_2025_GAMES", int((games.season == 2025).sum()))
+    idx = games.index[games.season == 2025]
+    games.loc[idx[: len(idx) // 50 + 1], "home_starter_id"] = pd.NA   # just over 1% (2% here)
+    assert sh.run(str(tmp_path / "out"), sims=50) == 1
+    assert "missing starter" in (tmp_path / "out" / "report.md").read_text()
+
+
+def test_official_report_shows_missing_starter_shares(tmp_path, monkeypatch):
+    setup(tmp_path, monkeypatch, seasons=(2014, 2015, 2022, 2023, 2024, 2025), locked=False)
+    assert sh.run(str(tmp_path / "out"), sims=50) == 0
+    text = (tmp_path / "out" / "report.md").read_text()
+    assert "## Data" in text and "2025-26:" in text and "missing starter in 0.0%" in text
+    assert "2026-27: 0 games" in text
+
+
+def test_inputs_only_shows_no_outcomes(tmp_path, monkeypatch):
+    games, _, _ = setup(tmp_path, monkeypatch, seasons=(2014, 2023, 2024, 2025, 2026), locked=False)
+    for mod, name in [(sh, "frozen_predictions"), (sh, "rule1_rows"), (sh, "build_report"), (sh, "home_rate"),
+                      (sh, "_score"), (hr, "predict"), (sh, "log_loss"), (sh, "calibration_checks")]:
+        monkeypatch.setattr(mod, name, lambda *a, _n=name, **k: pytest.fail(f"{_n} called in inputs-only"))
+    assert sh.run(str(tmp_path / "out"), inputs_only=True) == 0
+    text = (tmp_path / "out" / "report.md").read_text()
+    for word in ("log loss", "PASS", "FAIL (rule", "home_win", "goals", "p_home"):
+        assert word not in text
+    assert "2026-27" in text and "Completeness check: **ok**" in text
+    assert sorted(p.name for p in (tmp_path / "out").iterdir()) == ["report.md"]
+    assert not (tmp_path / "work" / "holdout_predictions.parquet").exists()
+    monkeypatch.setattr(sh, "EXPECTED_2025_GAMES", 1312)
+    assert sh.run(str(tmp_path / "out"), inputs_only=True) == 1
+    assert "not ok" in (tmp_path / "out" / "report.md").read_text()

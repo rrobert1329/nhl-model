@@ -1,7 +1,8 @@
 """Study: the one-time Phase 3 grade (D42). Scores the model's home-win chances on the locked 2025-26 season against
 two baselines (home rate, frozen ratings) and checks calibration, then writes report.md with PASS or FAIL.
---dry-run proves the code on 2023-24/2024-25 only and never loads 2025+.
-Usage: python -m scripts.studies.score_holdout --out <folder> [--sims 10000] [--seed 20261207] [--dry-run]
+--dry-run proves the code on 2023-24/2024-25 only and never loads 2025+. --inputs-only loads the real 2025+ inputs
+and checks they are complete, without reading any outcome.
+Usage: python -m scripts.studies.score_holdout --out <folder> [--sims 10000] [--seed 20261207] [--dry-run|--inputs-only]
 """
 import argparse
 import sys
@@ -22,6 +23,8 @@ from scripts.studies.tune_ratings import CHECK_FIRST, CHECK_LAST, TUNE_FIRST, TU
 SEEN = [CHECK_FIRST, CHECK_LAST]   # 2023-24, 2024-25: seen once (D25)
 GRADED, INFO = 2025, 2026          # 2025-26 decides; 2026-27 to date is information only
 NEED = 0.95                        # D42: model better in at least 95% of bootstrap resamples
+EXPECTED_2025_GAMES = 1312         # 32 teams x 82 games / 2: a short table means the fetch missed games
+MAX_MISSING_STARTERS = 0.01        # more 2025 games than this without a known starter: inputs are incomplete
 
 
 def load_holdout_inputs():
@@ -44,6 +47,38 @@ def load_holdout_inputs():
     shots = pd.concat([pd.read_parquet(p) for p in shot_paths], ignore_index=True)
     games = build_games(tg, gg, results, starters_from_shots(shots), last_season=INFO)
     return games, tg, gg, shots
+
+
+def missing_starter_share(games, season) -> float:
+    """Share of the season's games where the home or away starting goalie is unknown (NaN if no games)."""
+    g = games[games.season == season]
+    return float((g.home_starter_id.isna() | g.away_starter_id.isna()).mean()) if len(g) else float("nan")
+
+
+def guard_problems(games) -> list:
+    """Completeness guard for the official run: what is wrong with the 2025 inputs (empty list = fine)."""
+    n, miss = int((games.season == GRADED).sum()), missing_starter_share(games, GRADED)
+    out = []
+    if n != EXPECTED_2025_GAMES:
+        out.append(f"2025-26 has {n:,} games, expected exactly {EXPECTED_2025_GAMES:,}")
+    if n and miss > MAX_MISSING_STARTERS:
+        out.append(f"{miss:.1%} of 2025-26 games have a missing starter (limit {MAX_MISSING_STARTERS:.0%})")
+    return out
+
+
+def inputs_report(games) -> tuple:
+    """--inputs-only: games, dates and missing starters per season; no outcomes. Returns (text, guard passed)."""
+    problems = guard_problems(games)
+    L = ["# Phase 3 scoring: inputs only", "",
+         "Checks the real 2025-26 inputs load and are complete. No result, chance or score is read or shown.", "",
+         "| Season | Games | First date | Last date | Missing starter |", "|---|---|---|---|---|"]
+    for s in SEEN + [GRADED, INFO]:
+        g = games[games.season == s]
+        L.append(f"| {settings.season_label(s)} | {len(g):,} | {g.game_date.min() if len(g) else '-'} | "
+                 f"{g.game_date.max() if len(g) else '-'} | "
+                 f"{f'{missing_starter_share(games, s):.1%}' if len(g) else 'not available'} |")
+    L += ["", "Completeness check: " + ("**ok**." if not problems else "**not ok**: " + "; ".join(problems) + "."), ""]
+    return "\n".join(L), not problems
 
 
 def home_rate(games) -> float:
@@ -122,7 +157,7 @@ def not_graded(d) -> list:
             f"{grid[np.arange(len(d)), h, a].mean():.1%}."]
 
 
-def build_report(d, base, dry_run, sims, have_info) -> str:
+def build_report(d, base, dry_run, sims, have_info, data_lines=()) -> str:
     rows = rule1_rows(d)
     pooled = d[d.season.isin(SEEN + [GRADED])]
     cal = calibration_checks(pooled.p_model, pooled.y)
@@ -138,6 +173,7 @@ def build_report(d, base, dry_run, sims, have_info) -> str:
                 "Rules written down before any 2025-26 number was seen (D42). Only the home-team win chance is "
                 "graded."]
     L = head + ["", f"Each game was simulated {sims:,} times. Model version: {hr.model_version()}.", "",
+                *data_lines,
                 "## What the numbers mean",
                 "- **Log loss**: how good the win chances are; lower is better (0.693 = a coin flip).",
                 f"- **Home rate** baseline: every game gets the same home-win chance, {base:.1%} "
@@ -189,8 +225,9 @@ def _score(sims, seed, dry_run):
         seasons = SEEN
     else:
         games, tg, gg, _ = load_holdout_inputs()
-        if not (games.season == GRADED).any():
-            raise ValueError("no 2025-26 games in the game table")
+        problems = guard_problems(games)
+        if problems:  # stop before anything is scored
+            raise ValueError("inputs incomplete: " + "; ".join(problems))
         seasons = SEEN + [GRADED, INFO]
     path = settings.WORK_DIR / "history_predictions.parquet"
     if not path.exists():
@@ -219,12 +256,20 @@ def _score(sims, seed, dry_run):
     if dry_run:
         refuse_locked(d)  # d holds every model and frozen row that was scored
     holdout = None if dry_run else new.merge(frozen, on="game_id").assign(p_home_rate=base)
-    return build_report(d, base, dry_run, sims, have_info=(games.season == INFO).any()), holdout
+    data = [] if dry_run else ["## Data", *[
+        f"- {settings.season_label(x)}: {(games.season == x).sum():,} games; missing starter in "
+        + (f"{missing_starter_share(games, x):.1%}" if (games.season == x).any() else "- (not available)")
+        + " of them." for x in (GRADED, INFO)], ""]
+    return build_report(d, base, dry_run, sims, (games.season == INFO).any(), data), holdout
 
 
-def run(out: str, sims: int = 10_000, seed: int = 20261207, dry_run: bool = False) -> int:
+def run(out: str, sims: int = 10_000, seed: int = 20261207, dry_run: bool = False, inputs_only: bool = False) -> int:
     folder = results_dir(out)
     try:
+        if inputs_only:
+            text, ok = inputs_report(load_holdout_inputs()[0])
+            (folder / "report.md").write_text(text)
+            return 0 if ok else 1
         report, holdout = _score(sims, seed, dry_run)
     except Exception as e:  # missing inputs or any error: say so in the report, exit 1
         traceback.print_exc()
@@ -244,5 +289,8 @@ if __name__ == "__main__":
     p.add_argument("--sims", type=int, default=10_000)
     p.add_argument("--seed", type=int, default=20261207)
     p.add_argument("--dry-run", action="store_true")
+    p.add_argument("--inputs-only", action="store_true", help="official loader + completeness check, no outcomes")
     a = p.parse_args()
-    sys.exit(run(a.out, a.sims, a.seed, a.dry_run))
+    if a.dry_run and a.inputs_only:
+        p.error("--dry-run and --inputs-only cannot be combined")
+    sys.exit(run(a.out, a.sims, a.seed, a.dry_run, a.inputs_only))
