@@ -31,10 +31,11 @@ def test_study_workflow_parses():
     assert "study" in wf["on"]["workflow_dispatch"]["inputs"] and "args" in wf["on"]["workflow_dispatch"]["inputs"]
     assert wf["concurrency"]["group"] == "nhl-study"
     job = wf["jobs"]["study"]
-    assert job["timeout-minutes"] == 120
+    assert job["timeout-minutes"] == 360  # must exceed retune --budget-min (300)
     push = [s for s in job["steps"] if "drive_sync.sh push-results" in s.get("run", "")]
     assert len(push) == 1 and push[0]["if"] == "always()"
     assert any("drive_sync.sh pull-study" in s.get("run", "") for s in job["steps"])
     assert "score_holdout" in wf["on"]["workflow_dispatch"]["inputs"]["study"]["options"]
     assert "retune_diagnostics" in wf["on"]["workflow_dispatch"]["inputs"]["study"]["options"]
+    assert "retune" in wf["on"]["workflow_dispatch"]["inputs"]["study"]["options"]
     assert "holdout_predictions.parquet" in (WF.parents[1] / "scripts" / "drive_sync.sh").read_text()

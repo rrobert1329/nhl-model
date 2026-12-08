@@ -7,7 +7,7 @@ on:
       study:
         description: "Which study script to run (scripts/studies/<name>.py)"
         type: choice
-        options: [probe_sources, fetch_shots, fetch_results, fit_latergame, tune_ratings, history_run, score_holdout, retune_diagnostics]
+        options: [probe_sources, fetch_shots, fetch_results, fit_latergame, tune_ratings, history_run, score_holdout, retune_diagnostics, retune]
       args:
         description: "Extra arguments for the script (optional)"
         type: string
@@ -16,7 +16,7 @@ concurrency: {group: nhl-study, cancel-in-progress: false}
 jobs:
   study:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 360  # GitHub's limit; the retune study's budget is 300 minutes
     env:
       NHL_DATA_DIR: ${{ github.workspace }}/data
       RCLONE_CONFIG_GDRIVE_TYPE: ${{ secrets.RCLONE_CONFIG_GDRIVE_TYPE }}

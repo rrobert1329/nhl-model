@@ -63,14 +63,14 @@ def score(games, team_games, goalie_games, params, first, last) -> float:
     return log_loss(out)
 
 
-def _to_x(p: RatingParams) -> np.ndarray:
+def _to_x(p: RatingParams, names=SETTINGS) -> np.ndarray:
     f = {"log": np.log, "logit": lambda v: np.log(v / (1 - v)), "none": lambda v: v}
-    return np.array([f[kind](getattr(p, name)) for name, kind in SETTINGS], dtype=float)
+    return np.array([f[kind](getattr(p, name)) for name, kind in names], dtype=float)
 
 
-def _from_x(x, base: RatingParams) -> RatingParams:
+def _from_x(x, base: RatingParams, names=SETTINGS) -> RatingParams:
     f = {"log": np.exp, "logit": lambda v: 1 / (1 + np.exp(-v)), "none": lambda v: v}
-    return replace(base, **{name: float(f[kind](v)) for (name, kind), v in zip(SETTINGS, x)})
+    return replace(base, **{name: float(f[kind](v)) for (name, kind), v in zip(names, x)})
 
 
 PENALTY = 10.0   # what the search is told when a trial setting gives a broken (NaN/inf) log loss
@@ -81,26 +81,30 @@ class _OutOfTime(Exception):
     """Raised from inside the objective when the time budget is used up."""
 
 
-def _simplex(x0: np.ndarray) -> np.ndarray:
+def _simplex(x0: np.ndarray, names=SETTINGS) -> np.ndarray:
     """Starting shape for Nelder-Mead: the start point plus one point per setting, moved by a sensible step."""
-    pts = [x0] + [x0 + np.eye(len(x0))[i] * STEP[kind] for i, (_, kind) in enumerate(SETTINGS)]
+    pts = [x0] + [x0 + np.eye(len(x0))[i] * STEP[kind] for i, (_, kind) in enumerate(names)]
     return np.array(pts)
 
 
 def optimise(games, team_games, goalie_games, start: RatingParams, maxiter=400, deadline=None, log_path=None,
-             progress_every=25):
-    """Nelder-Mead on tuning log loss. The objective only ever holds tuning games and history up to 2022:
-    check seasons are not reachable from inside it. A broken trial scores PENALTY (recorded as such). Stops when
+             progress_every=25, only=None, last=TUNE_LAST):
+    """Nelder-Mead on tuning log loss. The objective only ever holds tuning games and history up to `last`
+    (default 2022): check seasons are not reachable from inside it. `only` = names of the settings to search
+    (default all of SETTINGS); the others stay at `start`. A broken trial scores PENALTY (recorded as such). Stops when
     time.time() passes `deadline`; every trial is appended to `log_path` as it happens.
     Returns (best params, list of every setting tried, stopped_on_budget)."""
-    tune = games[games.season.between(TUNE_FIRST, TUNE_LAST)]
-    tg, gg = team_games[team_games.season <= TUNE_LAST], goalie_games[goalie_games.season <= TUNE_LAST]
-    search, best = [], {"x": _to_x(start), "ll": np.inf}
+    names = SETTINGS if only is None else [s for s in SETTINGS if s[0] in only]
+    if only is not None and len(names) != len(set(only)):
+        raise ValueError(f"unknown settings in only: {sorted(set(only) - {n for n, _ in SETTINGS})}")
+    tune = games[games.season.between(TUNE_FIRST, last)]
+    tg, gg = team_games[team_games.season <= last], goalie_games[goalie_games.season <= last]
+    search, best = [], {"x": _to_x(start, names), "ll": np.inf}
 
     def objective(x):
         if search and deadline is not None and time.time() > deadline:  # always try the start point once
             raise _OutOfTime
-        p = _from_x(x, start)
+        p = _from_x(x, start, names)
         try:
             ll = log_loss(expected_goals(tune, tg, gg, p))
         except ValueError:
@@ -118,13 +122,13 @@ def optimise(games, team_games, goalie_games, start: RatingParams, maxiter=400, 
             best["x"], best["ll"] = np.array(x, dtype=float), ll
         return ll
 
-    x0 = _to_x(start)
+    x0 = _to_x(start, names)
     try:
         res = minimize(objective, x0, method="Nelder-Mead",
-                       options={"maxiter": maxiter, "initial_simplex": _simplex(x0)})
-        return _from_x(res.x, start), search, False
+                       options={"maxiter": maxiter, "initial_simplex": _simplex(x0, names)})
+        return _from_x(res.x, start, names), search, False
     except _OutOfTime:
-        return _from_x(best["x"], start), search, True
+        return _from_x(best["x"], start, names), search, True
 
 
 def load_inputs():
