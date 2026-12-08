@@ -404,3 +404,9 @@ any 2025-26 or 2026-27 number is seen).**
 - The model with the kept pieces is graded per D42 on 2026-27 games to date; 2025-26 re-scored, labelled "seen".
 - Whatever the grade says, this retuned model is the model the daily card uses (Ryne, Q3). The card says plainly
   whether it passed, and bets stay paper-only until the closing-line-value rule (to be set in D44) is met.
+- D43 amendment, 2026-12-08, written after the step-0 diagnostics and before any retune piece is run: on the tuning
+  seasons alone (2015-2022) the calibration slope is 0.73 for October-November games but 1.15 for December-April
+  games. One shrink for the whole season would fix the early games and hurt the later ones. So piece (c) fits **two**
+  shrink values on the nested predictions, s_early for games in October-November and s_late for December-April
+  (same formula, same keep/drop: both values together vs no shrink). Everything else in D43 stands. Diagnostics
+  report: Drive `results/retune_diagnostics_20261208_*`.
