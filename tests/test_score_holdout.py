@@ -255,8 +255,9 @@ def test_plain_mode_still_refuses_and_retune_needs_official_first(tmp_path, monk
 def test_retune_shrink_applied_once_with_s_by_month(tmp_path, monkeypatch):
     retune_setup(tmp_path, monkeypatch, {"shrink": {"s_early": 0.5, "s_late": 0.9, "home_rate": 0.55}})
     calls = []
-    real = sh.shrink
-    monkeypatch.setattr(sh, "shrink", lambda p, s, h: calls.append((np.array(p), np.array(s))) or real(p, s, h))
+    import nhl.engine.calibrate as cal  # shrink_probs lives there now
+    real = cal.shrink
+    monkeypatch.setattr(cal, "shrink", lambda p, s, h: calls.append((np.array(p), np.array(s))) or real(p, s, h))
     assert sh.run(str(tmp_path / "out"), sims=50, retune=True) == 0
     assert len(calls) == 2   # once for the model, once for the frozen baseline
     out = pd.read_parquet(tmp_path / "work" / "retune_predictions.parquet")

@@ -1,0 +1,238 @@
+"""The daily card (D44). `morning`: settle yesterday's open plays, score yesterday's goalie projections, then
+price tonight's games, take an odds snapshot, pick the plays and write cards/card_<date>.md. `close`: only add an
+odds snapshot to work/odds_log.parquet (a game's closing line = the last snapshot before it starts).
+Usage: python -m scripts.card morning|close [--date YYYY-MM-DD]   (date defaults to today in Central time)
+Exit 1 if today's data report says BLOCK (no card is written).
+"""
+import argparse
+import os
+import sys
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
+
+import pandas as pd
+
+from nhl import settings
+from nhl.card.goalies import _starters, fetch_dailyfaceoff, parse_dailyfaceoff, project, score_projections
+from nhl.card.odds import fair_and_best, fetch_odds, odds_table
+from nhl.card.plays import LOG_COLS, american_to_decimal, append_day, plays, settle
+from nhl.card.slate import price_slate, slate
+from nhl.engine.ratings import RatingParams, _norm_id
+from nhl.ingest.nhl_api import fetch_json, parse_scores
+from nhl.teams import UnknownTeam
+
+CT = ZoneInfo("America/Chicago")
+N_SIMS = 10_000
+
+
+def load_models():
+    """The committed model: ratings.json and sim.json (with the D43 overtime edge and shrink, if kept)."""
+    from scripts.studies.history_run import load_sim
+    return RatingParams.load(), load_sim()
+
+
+def fetch_scores(day) -> pd.DataFrame:
+    """Final scores of one day's games from the NHL API."""
+    return parse_scores(fetch_json(f"/score/{day}"))
+
+
+def _read(name):
+    p = settings.WORK_DIR / name
+    return pd.read_parquet(p) if p.exists() else None
+
+
+def _write(df, name):
+    settings.WORK_DIR.mkdir(parents=True, exist_ok=True)
+    df.to_parquet(settings.WORK_DIR / name, index=False)
+
+
+def blocked(day) -> bool:
+    """True if the data job's report for `day` says BLOCKED."""
+    p = settings.REPORT_DIR / f"data_{day}.md"
+    return p.exists() and "**BLOCKED" in p.read_text()
+
+
+def model_status() -> str:
+    """One truthful line about the model's grades."""
+    ph = "Phase 3 grade: FAIL (D42)" if (settings.WORK_DIR / "holdout_predictions.parquet").exists() \
+        else "Phase 3 grade: not run yet"
+    rt = "retune: graded (see the retune report)" if (settings.WORK_DIR / "retune_predictions.parquet").exists() \
+        else "retune: not yet graded"
+    return f"{ph}; {rt}"
+
+
+def snapshot(warns: list):
+    """Download odds and append them to odds_log. Returns (table, credits left); (None, None) if no odds."""
+    key = os.environ.get("ODDS_API_KEY")
+    if not key:
+        warns.append("No ODDS_API_KEY set: model prices only, no plays.")
+        return None, None
+    try:
+        js, remaining = fetch_odds(key)
+    except Exception as e:  # fetch_odds' message never contains the key
+        warns.append(f"Odds download failed ({e}): model prices only, no plays.")
+        return None, None
+    taken = pd.Timestamp.now("UTC").isoformat()
+    parts = []
+    for ev in js:
+        try:
+            parts.append(odds_table([ev], taken))
+        except UnknownTeam as e:
+            warns.append(f"{e} in the odds feed: that game is skipped.")
+    table = pd.concat(parts, ignore_index=True) if parts else odds_table([], taken)
+    old = _read("odds_log.parquet")
+    _write(pd.concat([old, table], ignore_index=True) if old is not None else table, "odds_log.parquet")
+    return table, remaining
+
+
+def _am(a) -> str:
+    return "-" if a is None or pd.isna(a) else f"{int(a):+d}"
+
+
+def _pct(p) -> str:
+    return "-" if p is None or pd.isna(p) else f"{100 * p:.1f}%"
+
+
+def card_md(day, games, starters, priced, fb, new, remaining, warns, yesterday_lines, names) -> str:
+    """The card in plain English."""
+    L = [f"# NHL card for {pd.Timestamp(day):%A, %B %-d, %Y}", "",
+         f"Model status: {model_status()}.", "",
+         "**Paper only.** Plays are logged to measure the model, not bet (D44: real money only after the go-live "
+         "test on closing-line value is passed).", "",
+         f"Odds API credits left: {remaining if remaining is not None else 'not used today'}.", ""]
+    if warns:
+        L += ["## Warnings", ""] + [f"- WARN: {w}" for w in warns] + [""]
+    L += ["## Yesterday", ""] + [f"- {x}" for x in yesterday_lines] + [""]
+    if games is None or games.empty:
+        return "\n".join(L + ["No NHL games today.", ""])
+    name = lambda g: "unknown (counted as average)" if g is None or pd.isna(g) else names.get(_norm_id(g), f"id {g}")
+    pr = priced.set_index("game_id")
+    L += ["## Tonight's goalies", "",
+          "Morning goalies are projections; only \"confirmed\" ones come from a team report.", "",
+          "| Team | Projected goalie | From | Confirmed? | Other goalie (used for the backup check) |",
+          "|---|---|---|---|---|"]
+    for r in starters.itertuples():
+        side = "home" if pr.loc[r.game_id, "home"] == r.team else "away"
+        L.append(f"| {r.team} | {name(r.goalie_id)} | {r.source} | {'yes' if r.confirmed else 'no'} | "
+                 f"{name(pr.loc[r.game_id, f'{side}_alt_goalie'])} |")
+    fbi = fb.set_index(["home", "away"]) if fb is not None and len(fb) else None
+    picked = set(zip(new.game_id, new.side))
+    L += ["", "## Every game", "",
+          "Model % = the model's chance the home team wins (overtime and shootout included). Market % = the same "
+          "chance from the betting market with the bookmaker's margin taken out. EV = expected profit per 1 unit "
+          "bet at the best US price.", "",
+          "| Start (Central) | Game (away @ home) | Model home % | Market home % | Best home price | Best away price "
+          "| EV home / away | Play? |", "|---|---|---|---|---|---|---|---|"]
+    for g in games.sort_values("start_utc").itertuples():
+        p = pr.loc[g.game_id, "p_home"]
+        o = fbi.loc[(g.home, g.away)] if fbi is not None and (g.home, g.away) in fbi.index else None
+        hp, ap = (o.best_home_price, o.best_away_price) if o is not None else (None, None)
+        ev = lambda price, q: "-" if price is None or pd.isna(price) else f"{100 * (q * american_to_decimal(price) - 1):+.1f}%"
+        play = [s for s in ("home", "away") if (g.game_id, s) in picked]
+        L.append(f"| {g.start_utc.tz_convert(CT):%-I:%M %p} | {g.away} @ {g.home} | {_pct(p)} | "
+                 f"{_pct(o.fair_home) if o is not None else '-'} | {_am(hp)} | {_am(ap)} | "
+                 f"{ev(hp, p)} / {ev(ap, 1 - p)} | {('PLAY ' + getattr(g, play[0])) if play else 'no play'} |")
+    L += ["", "## Plays", ""]
+    if fb is None:
+        L.append("No plays: there are no odds today (see the warning).")
+    elif new.empty:
+        L.append("No plays today: no game cleared the bar (3% EV, or 5% for underdogs of +111 or longer).")
+    for i, r in enumerate(new.itertuples(), 1):
+        L.append(f"{i}. **{r.team} to win** ({r.away} @ {r.home}) at {_am(r.american)} ({r.book}). "
+                 f"Model {_pct(r.p_model)}, market {_pct(r.p_fair)}, EV {100 * r.ev:+.1f}%. "
+                 f"Stake: 1 unit flat, or {100 * r.stake_kelly:.2f}% of bankroll (quarter Kelly).")
+    return "\n".join(L + [""])
+
+
+def _yesterday(day, gg, warns) -> tuple[list, object]:
+    """Settle open plays from earlier days and score yesterday's goalie projections. Returns (lines, bet log)."""
+    lines, log = [], _read("bet_log.parquet")
+    due = log[(log.result == "open") & (pd.to_datetime(log.date).dt.date < day)] if log is not None else []
+    if len(due):
+        try:
+            res = pd.concat([fetch_scores(d) for d in sorted(pd.to_datetime(due.date).dt.date.unique())])
+            log = settle(log, res, _read("odds_log.parquet") if _read("odds_log.parquet") is not None
+                         else pd.DataFrame(columns=["game", "taken_at"]), day)
+            _write(log, "bet_log.parquet")
+            for r in log.loc[due.index].itertuples():
+                clv = "" if pd.isna(r.clv) else f", closing-line value {100 * r.clv:+.1f}%"
+                lines.append(f"{r.team} at {_am(r.american)} ({r.date}): {r.result}, {r.units:+.2f} units{clv}.")
+        except Exception as e:
+            warns.append(f"Could not settle earlier plays ({e}); they stay open.")
+    done = log[log.result.isin(["win", "loss"])] if log is not None else []
+    if len(done):
+        lines.append(f"All settled plays so far: {len(done)}, {done.units.sum():+.2f} units flat, average "
+                     f"closing-line value {100 * done.clv.mean():+.1f}%, beat the close {100 * (done.clv > 0).mean():.0f}%.")
+    glog, yday = _read("goalie_log.parquet"), day - timedelta(days=1)
+    if glog is not None and (pd.to_datetime(glog.date).dt.date == yday).any():
+        actual = _starters(gg)
+        actual = actual[pd.to_datetime(actual.game_date).dt.date == yday]
+        if actual.empty:
+            lines.append("Yesterday's goalie projections: real starters not in the data yet.")
+        else:
+            sc = score_projections(glog[pd.to_datetime(glog.date).dt.date == yday], actual)
+            lines.append("Yesterday's goalie projections right: " + ", ".join(
+                f"{r.source} {r.hits} of {r.n}" for r in sc.itertuples()) + ".")
+    return lines or ["Nothing to settle."], log
+
+
+def morning(day) -> int:
+    if blocked(day):
+        print(f"Data report for {day} says BLOCKED: no card.")
+        return 1
+    warns = []
+    tg, gg = pd.read_parquet(settings.WORK_DIR / "team_games.parquet"), pd.read_parquet(settings.WORK_DIR / "goalie_games.parquet")
+    ylines, bet_log = _yesterday(day, gg, warns)
+    games = slate(day)
+    starters = priced = fb = remaining = None
+    new = pd.DataFrame(columns=LOG_COLS)
+    if len(games):
+        html = fetch_dailyfaceoff(day)
+        if html:
+            (settings.RAW_DIR / "dailyfaceoff").mkdir(parents=True, exist_ok=True)
+            (settings.RAW_DIR / "dailyfaceoff" / f"{day}.html").write_text(html)
+        if parse_dailyfaceoff(html).empty:
+            warns.append("DailyFaceoff page unreadable: every goalie comes from the fallback rule.")
+        starters = project(games, html, gg, tg, day)
+        _write(append_day(_read("goalie_log.parquet"), starters.assign(date=day), day), "goalie_log.parquet")
+        params, sim = load_models()
+        priced = price_slate(games, starters, (tg, gg), params, sim, N_SIMS)
+        table, remaining = snapshot(warns)
+        if table is not None:
+            fb = fair_and_best(table) if len(table) else pd.DataFrame(columns=["home", "away", "game", "commence_utc",
+                                                                                 "fair_home"])
+            # the feed also lists later days' games: keep tonight's only (Central day)
+            fb = fb[pd.to_datetime(fb.commence_utc, utc=True).dt.tz_convert(CT).dt.date == day]
+            new = plays(priced, fb, starters)
+        _write(append_day(bet_log, new, day), "bet_log.parquet")
+    names = {_norm_id(i): n for i, n in zip(gg.goalie_id, gg.goalie_name)}
+    out = settings.DATA_DIR / "cards"
+    out.mkdir(parents=True, exist_ok=True)
+    (out / f"card_{day}.md").write_text(card_md(day, games, starters, priced, fb, new, remaining, warns, ylines, names))
+    print(f"Card written: {out / f'card_{day}.md'}")
+    return 0
+
+
+def close(day) -> int:
+    warns = []
+    table, _ = snapshot(warns)
+    for w in warns:
+        print("WARN:", w)
+    print(f"Odds snapshot for {day}: {0 if table is None else table.game.nunique()} games.")
+    return 0
+
+
+def run(mode: str, day) -> int:
+    return morning(day) if mode == "morning" else close(day)
+
+
+def main() -> None:
+    p = argparse.ArgumentParser(description="NHL daily card (D44).")
+    p.add_argument("mode", choices=["morning", "close"])
+    p.add_argument("--date", type=date.fromisoformat, default=datetime.now(CT).date())
+    a = p.parse_args()
+    sys.exit(run(a.mode, a.date))
+
+
+if __name__ == "__main__":
+    main()

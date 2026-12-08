@@ -1,0 +1,94 @@
+"""Which games are plays (D44), the bet log, and settling yesterday's plays.
+A play needs expected value = model chance x decimal price - 1 of at least 3% (favourites and -110..+110) or
+5% (+111 and longer); at most 3 a day, best EV first; an unconfirmed goalie's backup must also clear the bar.
+Stakes are logged flat (1 unit) and quarter Kelly capped at 1% per bet. Paper only.
+"""
+import numpy as np
+import pandas as pd
+
+from nhl.card.odds import fair_and_best
+
+MAX_PLAYS = 3
+KELLY_FRACTION, KELLY_CAP = 0.25, 0.01  # 3 plays x 1% = 3%, so D44's 3%-a-day cap can never bind
+LOG_COLS = ["date", "game_id", "game", "commence_utc", "home", "away", "side", "team", "american", "book", "decimal",
+            "p_model", "p_fair", "ev", "bar", "stake_flat", "stake_kelly", "result", "units", "units_kelly",
+            "p_fair_close", "clv"]
+
+
+def american_to_decimal(a: float) -> float:
+    """+150 -> 2.5, -150 -> 1.667: what a 1-unit bet returns in total if it wins."""
+    return 1 + a / 100 if a > 0 else 1 + 100 / -a
+
+
+def ev_bar(american: float) -> float:
+    """D44: 5% for underdogs of +111 or longer, 3% for everything else."""
+    return 0.05 if american >= 111 else 0.03
+
+
+def plays(priced: pd.DataFrame, fair_best: pd.DataFrame, confirmed: pd.DataFrame) -> pd.DataFrame:
+    """priced = price_slate output (with game_date, home, away); fair_best = odds.fair_and_best output;
+    confirmed = DataFrame(game_id, team, confirmed). Returns up to 3 plays in bet-log columns."""
+    conf = {(g, t): bool(c) for g, t, c in zip(confirmed.game_id, confirmed.team, confirmed.confirmed)}
+    rows = []
+    for r in priced.merge(fair_best, on=["home", "away"]).itertuples():
+        for side in ("home", "away"):
+            price = getattr(r, f"best_{side}_price")
+            if price is None or pd.isna(price):
+                continue
+            to_side = (lambda p: p) if side == "home" else (lambda p: 1 - p)
+            dec, bar = american_to_decimal(price), ev_bar(price)
+            chances = [r.p_home] + [getattr(r, f"p_home_alt_{t}_goalie") for t in ("home", "away")
+                                    if not conf.get((r.game_id, getattr(r, t)), False)]
+            evs = [to_side(p) * dec - 1 for p in chances]
+            if min(evs) < bar:
+                continue
+            p = to_side(r.p_home)
+            rows.append(dict(date=pd.Timestamp(r.game_date).date(), game_id=r.game_id, game=r.game,
+                             commence_utc=r.commence_utc, home=r.home, away=r.away, side=side,
+                             team=getattr(r, side), american=price, book=getattr(r, f"best_{side}_book"),
+                             decimal=dec, p_model=p, p_fair=to_side(r.fair_home), ev=evs[0], bar=bar, stake_flat=1.0,
+                             stake_kelly=min(KELLY_FRACTION * evs[0] / (dec - 1), KELLY_CAP), result="open"))
+    out = pd.DataFrame(rows, columns=LOG_COLS)
+    return out.sort_values("ev", ascending=False, kind="stable").head(MAX_PLAYS).reset_index(drop=True)
+
+
+def append_day(log, new: pd.DataFrame, day) -> pd.DataFrame:
+    """The bet log with `day`'s rows replaced by `new`, so re-running a morning never duplicates plays."""
+    if log is None or log.empty:
+        return new.reset_index(drop=True)
+    keep = log[pd.to_datetime(log.date).dt.date != pd.Timestamp(day).date()]
+    return pd.concat([keep, new], ignore_index=True) if len(new) else keep.reset_index(drop=True)
+
+
+def _fair_close(odds_log: pd.DataFrame, game, commence_utc) -> float:
+    """Fair home chance at the last snapshot taken before the start (NaN if none)."""
+    s = odds_log[odds_log.game == game]
+    s = s[pd.to_datetime(s.taken_at, utc=True) < pd.to_datetime(commence_utc, utc=True)]
+    if s.empty:
+        return np.nan
+    s = s[s.taken_at == s.taken_at.max()]
+    return float(fair_and_best(s).fair_home.iloc[0])
+
+
+def settle(bet_log: pd.DataFrame, results: pd.DataFrame, odds_log: pd.DataFrame, today) -> pd.DataFrame:
+    """Settle open plays dated before `today`. results = final scores (game_id, home_goals, away_goals) for those
+    dates; a play whose game has no final score on its day was postponed: void. Units at the price taken.
+    CLV = decimal price taken / fair decimal close - 1 (close = last snapshot before the start, Pinnacle no-vig)."""
+    log = bet_log.reset_index(drop=True)
+    res = results.drop_duplicates("game_id").set_index("game_id")
+    due = (log.result == "open") & (pd.to_datetime(log.date).dt.date < pd.Timestamp(today).date())
+    for i in log.index[due]:
+        r = log.loc[i]
+        if r.game_id not in res.index:
+            log.loc[i, ["result", "units", "units_kelly"]] = ["void", 0.0, 0.0]
+            continue
+        hg, ag = res.loc[r.game_id, ["home_goals", "away_goals"]]
+        won = hg > ag if r.side == "home" else ag > hg
+        log.loc[i, "result"] = "win" if won else "loss"
+        log.loc[i, "units"] = r.decimal - 1 if won else -1.0
+        log.loc[i, "units_kelly"] = r.stake_kelly * (r.decimal - 1) if won else -r.stake_kelly
+        fh = _fair_close(odds_log, r.game, r.commence_utc)
+        p = fh if r.side == "home" else 1 - fh
+        log.loc[i, "p_fair_close"] = p
+        log.loc[i, "clv"] = r.decimal * p - 1   # = taken decimal / (1 / p) - 1
+    return log

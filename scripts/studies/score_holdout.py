@@ -13,7 +13,7 @@ import numpy as np
 import pandas as pd
 
 from nhl import settings
-from nhl.engine.calibrate import shrink
+from nhl.engine.calibrate import shrink_probs
 from nhl.engine.games import build_games, starters_from_shots
 from nhl.engine.ratings import LOCKED_FROM, RatingParams, _norm_id
 from nhl.engine.simulate import MAX_GOALS
@@ -267,17 +267,6 @@ def _score(sims, seed, dry_run):
         + (f"{missing_starter_share(games, x):.1%}" if (games.season == x).any() else "- (not available)")
         + " of them." for x in (GRADED, INFO)], ""]
     return build_report(d, base, dry_run, sims, (games.season == INFO).any(), data), holdout
-
-
-def shrink_probs(p, game_date, sim) -> np.ndarray:
-    """D43 piece (c): one shrink toward the home rate, s_early for Oct-Nov games, s_late otherwise.
-    No-op if sim.json has no 'shrink' entry."""
-    p = np.asarray(p, float)
-    sh_ = sim.get("shrink")
-    if not sh_:
-        return p
-    early = pd.to_datetime(pd.Series(list(game_date))).dt.month.isin([10, 11]).to_numpy()
-    return shrink(p, np.where(early, sh_["s_early"], sh_["s_late"]), sh_["home_rate"])
 
 
 def retune_verdict(ll_ok: bool, cal_ok: bool) -> str:
