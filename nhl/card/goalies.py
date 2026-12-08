@@ -86,8 +86,11 @@ def parse_dailyfaceoff(html: str) -> pd.DataFrame:
                 code = next((c for c in (_team_code(_text(d[k])) for k in cands) if c), None)
                 name = _text(d[gkey])
                 if code and name and "name" in gkey.lower() or code and name and isinstance(d[gkey], dict):
-                    st = next((str(d[k]) for k in d if "status" in k.lower() and
-                               (not side or side in k.lower() or "goalie" in k.lower() or k.lower() == "status")), "")
+                    # the real page keeps it under homeNewsStrengthName / awayNewsStrengthName (or null)
+                    news = [k for k in d if "newsstrength" in k.lower() and (not side or side in k.lower())]
+                    stat = [k for k in d if "status" in k.lower() and
+                            (not side or side in k.lower() or "goalie" in k.lower() or k.lower() == "status")]
+                    st = next((str(d[k] or "") for k in news + stat), "")
                     rows.append((code, name, st))
     except Exception:
         rows = []
@@ -135,8 +138,7 @@ def fallback_starter(team: str, today, goalie_games: pd.DataFrame, team_games: p
 
 
 def _is_confirmed(status: str) -> bool:
-    s = status.lower()
-    return "confirm" in s and "unconfirm" not in s  # "Unconfirmed" contains "confirm"
+    return status.strip().lower() == "confirmed"  # "Likely", "Unconfirmed" and blank are not
 
 
 def project(today_games: pd.DataFrame, html: str, goalie_games: pd.DataFrame, team_games: pd.DataFrame,

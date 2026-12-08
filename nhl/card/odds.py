@@ -10,7 +10,7 @@ from nhl.teams import full_name_to_code
 
 URL = "https://api.the-odds-api.com/v4/sports/icehockey_nhl/odds"
 US_BOOKS = frozenset("draftkings fanduel betmgm williamhill_us betrivers espnbet fanatics hardrockbet "
-                     "ballybet betonlineag bovada mybookieag lowvig betus".split())
+                     "ballybet".split())  # regulated US books only (D44 amendment)
 
 
 def fetch_odds(key: str, get=requests.get) -> tuple[list, int | None]:
@@ -56,13 +56,15 @@ def devig_power(p_home_raw: float, p_away_raw: float) -> tuple[float, float]:
 
 
 def fair_and_best(table: pd.DataFrame) -> pd.DataFrame:
-    """Per game: fair_home (Pinnacle no-vig, else median no-vig across books) and the best US price per side."""
+    """Per game: fair_home (Pinnacle no-vig, else median no-vig across books; fair_source says which), the snapshot
+    time (taken_at) and the best US price per side."""
     out = []
     for game, g in table.groupby("game", sort=False):
         piv = g.pivot_table(index="book", columns="side", values="american", aggfunc="first").dropna()
         fair = {b: devig_power(_prob(r["home"]), _prob(r["away"]))[0] for b, r in piv.iterrows()}
         row = dict(game=game, commence_utc=g.commence_utc.iloc[0], home=g.home.iloc[0], away=g.away.iloc[0],
-                   fair_home=fair.get("pinnacle", pd.Series(fair).median() if fair else float("nan")))
+                   fair_home=fair.get("pinnacle", pd.Series(fair).median() if fair else float("nan")),
+                   fair_source="pinnacle" if "pinnacle" in fair else "median", taken_at=g.taken_at.max())
         us = g[g.book.isin(US_BOOKS)]
         for side in ("home", "away"):
             s = us[us.side == side]

@@ -47,14 +47,14 @@ Actions; same values as `cbb-model`'s, except the folder id): `RCLONE_CONFIG_GDR
 `RCLONE_CONFIG_GDRIVE_SCOPE`, `RCLONE_CONFIG_GDRIVE_TOKEN`, `RCLONE_CONFIG_GDRIVE_CLIENT_ID`,
 `RCLONE_CONFIG_GDRIVE_CLIENT_SECRET`, and `RCLONE_CONFIG_GDRIVE_ROOT_FOLDER_ID` (the id of the new `NHL_Data` folder).
 
-- **card**: every morning at 6:07 a.m. Central (12:07 UTC; an hour later on the clock in summer): fetches new shots and results, runs `python -m scripts.card morning`, pushes the card and logs to Drive. Run by hand with a `date` to re-price after a goalie change.
-- **close**: 5:47 p.m. and 8:47 p.m. Central (23:47 and 02:47 UTC): runs `python -m scripts.card close`, saving an odds snapshot.
+- **card**: every morning at 6:07 a.m. Central (12:07 UTC; an hour later on the clock in summer): runs `python -m scripts.card morning`, pushes the card and logs to Drive. Run by hand with a `date` to re-price after a goalie change.
+- **close**: 4:57 p.m., 6:37 p.m. and 8:27 p.m. Central (22:57, 00:37 and 02:27 UTC): pulls only the odds log, runs `python -m scripts.card close`, saving an odds snapshot.
 
 Both use `ODDS_API_KEY` (repo secret) and share one concurrency group so they never write the logs together.
 
 Checklist (needs Ryne; a code session cannot do it):
 1. Create the Drive folder `NHL_Data`.
-2. Add the six secrets above to the repo.
+2. Add the seven secrets above to the repo.
 3. Merge the branch to `main` when Ryne agrees.
 4. Run it by hand the first time: Actions > daily-data > Run workflow, with **backfill** ticked.
 5. Open `NHL_Data/reports/data_<date>.md` on Drive. Expect no BLOCK, team games from 2008 to yesterday, 32 teams this

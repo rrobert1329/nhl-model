@@ -59,3 +59,13 @@ def test_fetch_odds_returns_remaining_and_hides_key():
     with pytest.raises(RuntimeError) as e:
         fetch_odds("SECRET", get=boom)
     assert "SECRET" not in str(e.value)
+
+
+def test_us_books_are_regulated_only():
+    from nhl.card.odds import US_BOOKS
+    assert US_BOOKS == {"draftkings", "fanduel", "betmgm", "williamhill_us", "betrivers", "espnbet", "fanatics",
+                        "hardrockbet", "ballybet"}
+    books = [_book("pinnacle", -150, 130), _book("lowvig", -105, 200), _book("bovada", -100, 190),
+             _book("betmgm", -160, 120)]
+    f = fair_and_best(odds_table([_ev(books)], "t")).iloc[0]
+    assert (f.best_home_price, f.best_home_book, f.best_away_book) == (-160, "betmgm", "betmgm")

@@ -9,6 +9,7 @@ from nhl.card import slate as S
 from tests.test_ratings import NO_ADJ, build
 
 TODAY = date(2026, 12, 8)
+MORNING = pd.Timestamp("2026-12-08T12:07:00Z")  # card run time, so tests never depend on the real clock
 SIM = {"score_effect": {str(k): 1.0 for k in range(-3, 4)},
        "pull_share": {str(d): {str(m): 0.0 for m in range(1, 6)} for d in (1, 2, 3)},
        "en_goal_for_mult": 1.0, "en_goal_against_mult": 1.0, "ot_goal_rate": 1.0, "shootout_home_win": 0.5,
@@ -205,6 +206,44 @@ def test_settle_win_loss_void_and_clv():
     assert lost.result == "loss" and lost.units == -1 and lost.units_kelly == -lost.stake_kelly
 
 
+def test_settle_clv_needs_a_close_later_than_the_bet():
+    from nhl.card.odds import devig_power, _prob
+    results = pd.DataFrame(dict(game_id=[1], home_goals=[3], away_goals=[2]))
+    day = TODAY + timedelta(days=1)
+    # morning bet: close = the 23:47 Pinnacle snapshot
+    ok = P.settle(bet("home").assign(taken_at="2026-12-08T12:07:00Z"), results, odds_log(), day).iloc[0]
+    d = 1 + 100 / 110
+    assert ok.clv == pytest.approx(d * devig_power(_prob(-150), _prob(130))[0] - 1)
+    assert ok.close_source == "pinnacle" and (pd.isna(ok.clv_note) or ok.clv_note == "")
+    # bet taken from the 23:47 snapshot itself (hand re-run): no later close -> CLV blank, flagged
+    same = P.settle(bet("home").assign(taken_at="2026-12-08T23:47:00Z"), results, odds_log(), day).iloc[0]
+    assert same.result == "win" and pd.isna(same.clv) and "not later" in same.clv_note
+    # no Pinnacle in the close -> median, and it says so
+    med = odds_log().assign(book="draftkings")
+    m = P.settle(bet("home").assign(taken_at="2026-12-08T12:07:00Z"), results, med, day).iloc[0]
+    assert m.close_source == "median" and not pd.isna(m.clv)
+    # no snapshot at all before the start
+    none = P.settle(bet("home"), results, odds_log().iloc[:0], day).iloc[0]
+    assert pd.isna(none.clv) and none.clv_note
+
+
+def test_clv_summary_ignores_blank_clv():
+    done = pd.DataFrame(dict(units=[1.0, -1.0, 0.5], clv=[0.04, np.nan, -0.02]))
+    line = C.clv_summary(done)
+    assert "+1.0%" in line and "beat the close 50%" in line and "2 of 3" in line
+
+
+def test_fair_and_best_keeps_snapshot_time_and_source():
+    from nhl.card.odds import odds_table, fair_and_best
+    ev = {"id": "g1", "commence_time": "2026-12-09T00:00:00Z", "home_team": "Toronto Maple Leafs",
+          "away_team": "Montréal Canadiens", "bookmakers": [{"key": "draftkings", "markets": [{"key": "h2h", "outcomes": [
+              {"name": "Toronto Maple Leafs", "price": -120}, {"name": "Montréal Canadiens", "price": 100}]}]}]}
+    f = fair_and_best(odds_table([ev], "2026-12-08T12:07:00Z")).iloc[0]
+    assert f.taken_at == "2026-12-08T12:07:00Z" and f.fair_source == "median"
+    got = P.plays(priced(0.7), fair(-110, -110).assign(taken_at="2026-12-08T12:07:00Z"), CONF)
+    assert got.taken_at.iloc[0] == "2026-12-08T12:07:00Z"
+
+
 def test_settle_void_only_when_postponed_or_three_days():
     empty = pd.DataFrame(columns=["game_id", "home_goals", "away_goals"])
     # one day later, no final, schedule still OK (or game not listed): stays open, retried tomorrow
@@ -262,22 +301,51 @@ def test_morning_card_idempotent_and_no_key(data, monkeypatch):
     monkeypatch.setattr(C, "slate", lambda d: slate_df())
     monkeypatch.setenv("ODDS_API_KEY", "SECRET-KEY-123")
     monkeypatch.setattr(C, "fetch_odds", lambda key: (_events(), 77))
-    assert C.run("morning", TODAY) == 0
-    assert C.run("morning", TODAY) == 0
+    assert C.run("morning", TODAY, now=MORNING) == 0
+    assert C.run("morning", TODAY, now=MORNING) == 0
     card = (data / "cards" / f"card_{TODAY}.md").read_text()
     assert "SECRET-KEY-123" not in card
     assert "77" in card and "Phase 3 grade" in card and "paper" in card.lower()
     assert "Nowhere Rovers" in card  # unmapped team: WARN, game skipped
+    assert f"WARN: No data report for {TODAY}" in card   # reports/data_<date>.md missing
+    assert "MTL has used no other goalie this season" in card and "TOR has used no other" not in card
     log = pd.read_parquet(data / "work" / "bet_log.parquet")
     assert len(log) == 1 and log.side.iloc[0] == "home"  # TOR at +250 at DraftKings
     assert len(pd.read_parquet(data / "work" / "goalie_log.parquet")) == 4
     assert pd.read_parquet(data / "work" / "odds_log.parquet").taken_at.nunique() == 2
 
 
+def test_rerun_after_a_start_keeps_started_games(data, monkeypatch):
+    monkeypatch.setattr(C, "slate", lambda d: slate_df())
+    monkeypatch.setenv("ODDS_API_KEY", "k")
+    monkeypatch.setattr(C, "fetch_odds", lambda key: (_events(), 7))
+    morning_utc = pd.Timestamp("2026-12-08T12:07:00Z")
+    assert C.run("morning", TODAY, now=morning_utc) == 0
+    before = pd.read_parquet(data / "work" / "bet_log.parquet")
+    glog = pd.read_parquet(data / "work" / "goalie_log.parquet")
+    assert list(before.game_id) == [9001] and len(glog) == 4
+    # hand re-run after TOR-MTL (9001, 00:00 UTC) started, with odds that would no longer be a play
+    monkeypatch.setattr(C, "fetch_odds", lambda key: (_events(-400, 300), 7))
+    assert C.run("morning", TODAY, now=pd.Timestamp("2026-12-09T00:30:00Z")) == 0
+    after = pd.read_parquet(data / "work" / "bet_log.parquet")
+    pd.testing.assert_frame_equal(after[after.game_id == 9001].reset_index(drop=True), before)
+    g2 = pd.read_parquet(data / "work" / "goalie_log.parquet")
+    assert len(g2) == 4 and sorted(g2.game_id.tolist()) == [9001, 9001, 9002, 9002]
+    card = (data / "cards" / f"card_{TODAY}.md").read_text()
+    assert "| MTL @ TOR |" not in card and "| NYR @ BOS |" in card and "already started" in card
+
+
+def test_append_day_keeps_started_games():
+    new = P.plays(priced(0.60), fair(-110, -110), CONF)
+    log = P.append_day(None, new, TODAY)
+    assert len(P.append_day(log, new.iloc[:0], TODAY, keep_ids={1})) == 1   # game 1 started: kept
+    assert len(P.append_day(log, new.iloc[:0], TODAY)) == 0                  # not started: replaced
+
+
 def test_no_key_card_has_model_prices_only(data, monkeypatch):
     monkeypatch.setattr(C, "slate", lambda d: slate_df())
     monkeypatch.delenv("ODDS_API_KEY", raising=False)
-    assert C.run("morning", TODAY) == 0
+    assert C.run("morning", TODAY, now=MORNING) == 0
     card = (data / "cards" / f"card_{TODAY}.md").read_text()
     assert "WARN" in card and "TOR" in card
     assert not (data / "work" / "bet_log.parquet").exists() or pd.read_parquet(data / "work" / "bet_log.parquet").empty
@@ -293,14 +361,14 @@ def test_unknown_neutral_venue_skips_game_not_card(data, monkeypatch):
     sl = slate_df().assign(neutral=[True, False], venue=["Nowhere Arena", None], venue_tz=["Europe/Oslo", None])
     monkeypatch.setattr(C, "slate", lambda d: sl)
     monkeypatch.delenv("ODDS_API_KEY", raising=False)
-    assert C.run("morning", TODAY) == 0
+    assert C.run("morning", TODAY, now=MORNING) == 0
     card = (data / "cards" / f"card_{TODAY}.md").read_text()
     assert "Nowhere Arena" in card and "| NYR @ BOS |" in card and "| MTL @ TOR |" not in card
 
 
 def test_no_games_day(data, monkeypatch):
     monkeypatch.setattr(C, "slate", lambda d: slate_df().iloc[:0])
-    assert C.run("morning", TODAY) == 0
+    assert C.run("morning", TODAY, now=MORNING) == 0
     assert "No NHL games today" in (data / "cards" / f"card_{TODAY}.md").read_text()
 
 
@@ -308,7 +376,7 @@ def test_block_day_writes_no_card(data, monkeypatch):
     (data / "reports").mkdir()
     (data / "reports" / f"data_{TODAY}.md").write_text("# NHL data run\n\n**BLOCKED: nothing was updated**\n")
     monkeypatch.setattr(C, "slate", lambda d: slate_df())
-    assert C.run("morning", TODAY) == 1
+    assert C.run("morning", TODAY, now=MORNING) == 1
     assert not (data / "cards" / f"card_{TODAY}.md").exists()
 
 

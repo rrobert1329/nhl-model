@@ -117,6 +117,12 @@ def card_md(day, games, starters, priced, fb, new, remaining, warns, yesterday_l
         side = "home" if pr.loc[r.game_id, "home"] == r.team else "away"
         L.append(f"| {r.team} | {name(r.goalie_id)} | {r.source} | {'yes' if r.confirmed else 'no'} | "
                  f"{name(pr.loc[r.game_id, f'{side}_alt_goalie'])} |")
+    for r in starters.itertuples():
+        side = "home" if pr.loc[r.game_id, "home"] == r.team else "away"
+        alt = pr.loc[r.game_id, f"{side}_alt_goalie"]
+        if alt is None or pd.isna(alt):
+            L.append(f"\nNote: {r.team} has used no other goalie this season, so its backup check uses a "
+                     "league-average goalie.")
     fbi = fb.set_index(["home", "away"]) if fb is not None and len(fb) else None
     picked = set(zip(new.game_id, new.side))
     L += ["", "## Every game", "",
@@ -146,6 +152,14 @@ def card_md(day, games, starters, priced, fb, new, remaining, warns, yesterday_l
     return "\n".join(L + [""])
 
 
+def clv_summary(done: pd.DataFrame) -> str:
+    """Totals for settled plays. Plays with no closing-line value (blank) are left out of the CLV numbers."""
+    c = done.clv.dropna()
+    cl = (f"average closing-line value {100 * c.mean():+.1f}%, beat the close {100 * (c > 0).mean():.0f}% "
+          f"({len(c)} of {len(done)} plays have a closing-line value)") if len(c) else "no closing-line value yet"
+    return f"All settled plays so far: {len(done)}, {done.units.sum():+.2f} units flat, {cl}."
+
+
 def _yesterday(day, gg, warns) -> tuple[list, object]:
     """Settle open plays from earlier days and score yesterday's goalie projections. Returns (lines, bet log)."""
     lines, log = [], _read("bet_log.parquet")
@@ -160,14 +174,14 @@ def _yesterday(day, gg, warns) -> tuple[list, object]:
                 if r.result == "open":
                     lines.append(f"{r.team} at {_am(r.american)} ({r.date}): no final score yet, still open.")
                     continue
-                clv = "" if pd.isna(r.clv) else f", closing-line value {100 * r.clv:+.1f}%"
+                clv = (f", no closing-line value ({r.clv_note})" if pd.isna(r.clv) else
+                       f", closing-line value {100 * r.clv:+.1f}% (close from {r.close_source})")
                 lines.append(f"{r.team} at {_am(r.american)} ({r.date}): {r.result}, {r.units:+.2f} units{clv}.")
         except Exception as e:
             warns.append(f"Could not settle earlier plays ({e}); they stay open.")
     done = log[log.result.isin(["win", "loss"])] if log is not None else []
     if len(done):
-        lines.append(f"All settled plays so far: {len(done)}, {done.units.sum():+.2f} units flat, average "
-                     f"closing-line value {100 * done.clv.mean():+.1f}%, beat the close {100 * (done.clv > 0).mean():.0f}%.")
+        lines.append(clv_summary(done))
     glog, yday = _read("goalie_log.parquet"), day - timedelta(days=1)
     if glog is not None and (pd.to_datetime(glog.date).dt.date == yday).any():
         actual = _starters(gg)
@@ -181,17 +195,28 @@ def _yesterday(day, gg, warns) -> tuple[list, object]:
     return lines or ["Nothing to settle."], log
 
 
-def morning(day) -> int:
+def morning(day, now=None) -> int:
+    """now (UTC) is injectable for tests; games that started at or before it are never priced or re-logged."""
+    now = pd.Timestamp.now("UTC") if now is None else pd.Timestamp(now)
     if blocked(day):
         print(f"Data report for {day} says BLOCKED: no card.")
         return 1
     warns = []
+    if not (settings.REPORT_DIR / f"data_{day}.md").exists():
+        warns.append(f"No data report for {day} (reports/data_{day}.md): the morning data job may not have run, "
+                     "so the tables may be a day old.")
     tg, gg = pd.read_parquet(settings.WORK_DIR / "team_games.parquet"), pd.read_parquet(settings.WORK_DIR / "goalie_games.parquet")
     ylines, bet_log = _yesterday(day, gg, warns)
     games, skipped = split_unknown_venues(slate(day))
     for g in skipped.itertuples():
         warns.append(f"{g.away} @ {g.home} is at a neutral site we have no location for ({g.venue}): "
                      "game skipped, add the venue to NEUTRAL_VENUES.")
+    started = games[pd.to_datetime(games.start_utc, utc=True) <= now]
+    games = games[pd.to_datetime(games.start_utc, utc=True) > now].reset_index(drop=True)
+    if len(started):
+        warns.append(f"{len(started)} game(s) already started ({', '.join(started.away + ' @ ' + started.home)}): "
+                     "not priced; their logged goalies and plays are kept as they were.")
+    keep = set(started.game_id)
     starters = priced = fb = remaining = None
     new = pd.DataFrame(columns=LOG_COLS)
     if len(games):
@@ -202,7 +227,7 @@ def morning(day) -> int:
         if parse_dailyfaceoff(html).empty:
             warns.append("DailyFaceoff page unreadable: every goalie comes from the fallback rule.")
         starters = project(games, html, gg, tg, day)
-        _write(append_day(_read("goalie_log.parquet"), starters.assign(date=day), day), "goalie_log.parquet")
+        _write(append_day(_read("goalie_log.parquet"), starters.assign(date=day), day, keep), "goalie_log.parquet")
         params, sim = load_models()
         priced = price_slate(games, starters, (tg, gg), params, sim, N_SIMS)
         table, remaining = snapshot(warns)
@@ -210,9 +235,10 @@ def morning(day) -> int:
             fb = fair_and_best(table) if len(table) else pd.DataFrame(columns=["home", "away", "game", "commence_utc",
                                                                                  "fair_home"])
             # the feed also lists later days' games: keep tonight's only (Central day)
-            fb = fb[pd.to_datetime(fb.commence_utc, utc=True).dt.tz_convert(CT).dt.date == day]
+            start = pd.to_datetime(fb.commence_utc, utc=True)
+            fb = fb[(start.dt.tz_convert(CT).dt.date == day) & (start > now)]  # never price a started game
             new = plays(priced, fb, starters)
-        _write(append_day(bet_log, new, day), "bet_log.parquet")
+        _write(append_day(bet_log, new, day, keep), "bet_log.parquet")
     names = {_norm_id(i): n for i, n in zip(gg.goalie_id, gg.goalie_name)}
     out = settings.DATA_DIR / "cards"
     out.mkdir(parents=True, exist_ok=True)
@@ -230,8 +256,8 @@ def close(day) -> int:
     return 0
 
 
-def run(mode: str, day) -> int:
-    return morning(day) if mode == "morning" else close(day)
+def run(mode: str, day, now=None) -> int:
+    return morning(day, now) if mode == "morning" else close(day)
 
 
 def main() -> None:

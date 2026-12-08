@@ -12,7 +12,7 @@ MAX_PLAYS = 3
 KELLY_FRACTION, KELLY_CAP = 0.25, 0.01  # 3 plays x 1% = 3%, so D44's 3%-a-day cap can never bind
 LOG_COLS = ["date", "game_id", "game", "commence_utc", "home", "away", "side", "team", "american", "book", "decimal",
             "p_model", "p_fair", "ev", "bar", "stake_flat", "stake_kelly", "result", "units", "units_kelly",
-            "p_fair_close", "clv"]
+            "p_fair_close", "clv", "taken_at", "close_source", "clv_note"]
 
 
 def american_to_decimal(a: float) -> float:
@@ -48,27 +48,37 @@ def plays(priced: pd.DataFrame, fair_best: pd.DataFrame, confirmed: pd.DataFrame
                              commence_utc=r.commence_utc, home=r.home, away=r.away, side=side,
                              team=getattr(r, side), american=price, book=getattr(r, f"best_{side}_book"),
                              decimal=dec, p_model=p, p_fair=to_side(r.fair_home), ev=evs[0], bar=bar, stake_flat=1.0,
-                             stake_kelly=min(KELLY_FRACTION * evs[0] / (dec - 1), KELLY_CAP), result="open"))
+                             stake_kelly=min(KELLY_FRACTION * evs[0] / (dec - 1), KELLY_CAP), result="open",
+                             taken_at=getattr(r, "taken_at", None)))
     out = pd.DataFrame(rows, columns=LOG_COLS)
     return out.sort_values("ev", ascending=False, kind="stable").head(MAX_PLAYS).reset_index(drop=True)
 
 
-def append_day(log, new: pd.DataFrame, day) -> pd.DataFrame:
-    """The bet log with `day`'s rows replaced by `new`, so re-running a morning never duplicates plays."""
+def append_day(log, new: pd.DataFrame, day, keep_ids=()) -> pd.DataFrame:
+    """The log with `day`'s rows replaced by `new`, so re-running a morning never duplicates plays. Rows of games
+    in `keep_ids` (already started, D44 amendment) are kept as they were."""
     if log is None or log.empty:
         return new.reset_index(drop=True)
-    keep = log[pd.to_datetime(log.date).dt.date != pd.Timestamp(day).date()]
+    keep = log[(pd.to_datetime(log.date).dt.date != pd.Timestamp(day).date()) | log.game_id.isin(list(keep_ids))]
     return pd.concat([keep, new], ignore_index=True) if len(new) else keep.reset_index(drop=True)
 
 
-def _fair_close(odds_log: pd.DataFrame, game, commence_utc) -> float:
-    """Fair home chance at the last snapshot taken before the start (NaN if none)."""
+def _fair_close(odds_log: pd.DataFrame, game, commence_utc, bet_taken_at) -> tuple[float, str | None, str]:
+    """(fair home chance, source, note) at the last snapshot taken before the start. D44 amendment: if that
+    snapshot is not strictly later than the bet's own snapshot there is no close: (NaN, None, why)."""
     s = odds_log[odds_log.game == game]
-    s = s[pd.to_datetime(s.taken_at, utc=True) < pd.to_datetime(commence_utc, utc=True)]
+    t = pd.to_datetime(s.taken_at, utc=True)
+    if bet_taken_at is None or pd.isna(bet_taken_at):
+        # shortcut: bets logged before taken_at existed use the game's first snapshot; fine once those are settled
+        bet_taken_at = t.min()
+    s = s[t < pd.to_datetime(commence_utc, utc=True)]
     if s.empty:
-        return np.nan
+        return np.nan, None, "no odds snapshot before the start"
     s = s[s.taken_at == s.taken_at.max()]
-    return float(fair_and_best(s).fair_home.iloc[0])
+    if pd.to_datetime(s.taken_at.iloc[0], utc=True) <= pd.to_datetime(bet_taken_at, utc=True):
+        return np.nan, None, "close snapshot not later than the bet's snapshot"
+    f = fair_and_best(s).iloc[0]
+    return float(f.fair_home), f.fair_source, ""
 
 
 VOID_AFTER_DAYS = 3
@@ -78,8 +88,11 @@ def settle(bet_log: pd.DataFrame, results: pd.DataFrame, odds_log: pd.DataFrame,
     """Settle open plays dated before `today`. results = final scores (game_id, home_goals, away_goals) for those
     dates, optionally with schedule_state (NHL schedule). Void if the schedule says postponed/cancelled (not OK)
     or 3+ days passed with no final; otherwise the play stays open for the next morning. Units at the price taken.
-    CLV = decimal price taken / fair decimal close - 1 (close = last snapshot before the start, Pinnacle no-vig)."""
+    CLV = decimal price taken / fair decimal close - 1 (close = last snapshot before the start, Pinnacle no-vig);
+    blank, with clv_note saying why, if that close is not later than the bet's own snapshot."""
     log = bet_log.reset_index(drop=True)
+    for c in ("taken_at", "close_source", "clv_note"):  # older logs lack them; text columns
+        log[c] = log[c].astype(object) if c in log else None
     res = results.drop_duplicates("game_id").set_index("game_id")
     final = res.index[res.home_goals.notna() & res.away_goals.notna()] if len(res) else res.index
     state = res.schedule_state if "schedule_state" in res else pd.Series(dtype=object)
@@ -97,8 +110,8 @@ def settle(bet_log: pd.DataFrame, results: pd.DataFrame, odds_log: pd.DataFrame,
         log.loc[i, "result"] = "win" if won else "loss"
         log.loc[i, "units"] = r.decimal - 1 if won else -1.0
         log.loc[i, "units_kelly"] = r.stake_kelly * (r.decimal - 1) if won else -r.stake_kelly
-        fh = _fair_close(odds_log, r.game, r.commence_utc)
+        fh, src, note = _fair_close(odds_log, r.game, r.commence_utc, r.get("taken_at"))
         p = fh if r.side == "home" else 1 - fh
-        log.loc[i, "p_fair_close"] = p
-        log.loc[i, "clv"] = r.decimal * p - 1   # = taken decimal / (1 / p) - 1
+        log.loc[i, ["p_fair_close", "clv"]] = [p, r.decimal * p - 1]   # clv = taken decimal / (1 / p) - 1
+        log.loc[i, ["close_source", "clv_note"]] = [src, note]
     return log

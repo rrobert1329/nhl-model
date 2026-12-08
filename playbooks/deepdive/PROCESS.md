@@ -79,7 +79,7 @@ Goalie and odds inputs: not built yet (phases 4-5). The engine (phase 2) is buil
 
 ## 7. Steps
 
-See "Daily card" above: `daily-data`, then `card`, then two `close` snapshots.
+See "Daily card" above: `daily-data`, then `card`, then three `close` snapshots.
 
 ## 8. Definition of done
 
@@ -96,18 +96,19 @@ Add cases as they appear.
 | Time | Job | What it does |
 |---|---|---|
 | 4:27 a.m. | `daily-data` | downloads and checks the NHL data (see CHECKS.md). A BLOCK here means no card. |
-| 6:07 a.m. | `card` | fetches new shots and results, reads the projected goalies, prices every game, writes the card. |
-| 5:47 p.m. and 8:47 p.m. | `close` | saves an odds snapshot. A game's closing line is the last snapshot before it starts. |
+| 6:07 a.m. | `card` | reads the projected goalies, prices every game that has not started, writes the card. |
+| 4:57 p.m., 6:37 p.m. and 8:27 p.m. | `close` | saves an odds snapshot (one lands before the 6:00, 7:00 and 9:00 p.m. starts). A game's closing line is the last snapshot before it starts. |
 
-The next morning's `card` run settles yesterday's plays and works out closing-line value (CLV: did the price move our way after we bet).
+The next morning's `card` run settles yesterday's plays and works out closing-line value (CLV: did the price move our way after we bet). If the close is not later than the bet's own snapshot, CLV is left blank with a note, and averages skip it. Each settled play records whether its close came from Pinnacle or the median of books.
 
 **The rules in plain words (D44):**
 - Goalies: the starting-goalie page on DailyFaceoff. If a team is missing, we use the goalie with the most starts in the team's last 10 games (or the other goalie if he started yesterday). Morning goalies are "unconfirmed"; the card says so.
-- The fair price is Pinnacle's price with the bookmaker's margin removed (median of all books if Pinnacle is missing). The bet price is the best one across US books.
+- The fair price is Pinnacle's price with the bookmaker's margin removed (median of all books if Pinnacle is missing). The bet price is the best one across regulated US books Ryne can legally use in Louisiana (DraftKings, FanDuel, BetMGM, Caesars, BetRivers, ESPN Bet, Fanatics, Hard Rock Bet, Bally Bet); offshore books never set the best price (D44 amendment).
 - The model's win chance is never mixed with the market. Odds are only for comparing.
 - A play needs expected value (EV) of at least 3% for favourites and lines from -110 to +110, and at least 5% for underdogs of +111 or longer. EV = model chance x decimal price - 1.
 - At most 3 plays a day, highest EV first. If a goalie is unconfirmed, the play must also clear its bar with that team's other goalie in net.
 - Stakes are logged two ways: flat 1 unit, and quarter Kelly (capped at 1% per bet, 3% per day).
+- A hand re-run of the card never prices or re-logs a game that has started: its logged goalies and plays stay as they were.
 
 **How to read the card** (`cards/card_<date>.md` on Drive): the top lines list warnings. Then each game shows both goalies (confirmed or not), the model's chance, the fair price, the best price and the EV. "PLAY" rows are the bets. No PLAY rows is a normal result.
 

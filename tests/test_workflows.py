@@ -44,13 +44,17 @@ def test_study_workflow_parses():
 def test_card_workflows():
     card, close = load("card.yml"), load("close.yml")
     assert card["on"]["schedule"][0]["cron"] == "7 12 * * *" and "date" in card["on"]["workflow_dispatch"]["inputs"]
-    assert [s["cron"] for s in close["on"]["schedule"]] == ["47 23 * * *", "47 2 * * *"]
-    for wf, job in ((card, "card"), (close, "close")):
+    assert [s["cron"] for s in close["on"]["schedule"]] == ["57 22 * * *", "37 0 * * *", "27 2 * * *"]
+    for wf, job, mode in ((card, "card", "card"), (close, "close", "close")):
         assert wf["concurrency"] == {"group": "card", "cancel-in-progress": False}
         steps = wf["jobs"][job]["steps"]
-        push = [s for s in steps if "drive_sync.sh push-card" in s.get("run", "")]
+        assert sum(f"drive_sync.sh pull-{mode}" in s.get("run", "") for s in steps) == 1
+        push = [s for s in steps if f"drive_sync.sh push-{mode}" in s.get("run", "")]
         assert len(push) == 1 and push[0]["if"] == "always()"
         text = (WF / f"{job}.yml").read_text()
         assert text.count("ODDS_API_KEY") == 2 and "${{ secrets.ODDS_API_KEY }}" in text  # name + secrets reference only
-    assert all(s.get("continue-on-error") for s in card["jobs"]["card"]["steps"] if "fetch_" in s.get("run", ""))
-    assert "pull-card" in (WF.parents[1] / "scripts" / "drive_sync.sh").read_text()
+    assert not any("fetch_" in s.get("run", "") for s in card["jobs"]["card"]["steps"])  # morning never reads them
+    sync = (WF.parents[1] / "scripts" / "drive_sync.sh").read_text()
+    close_part = sync[sync.index("  pull-close)"):sync.index("  *)")]
+    assert "pull work --include odds_log.parquet" in close_part
+    assert "push work --include odds_log.parquet" in close_part and "pull reports" not in close_part

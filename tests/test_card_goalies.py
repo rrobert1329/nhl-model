@@ -92,3 +92,32 @@ def test_project_and_score():
     actual = pd.DataFrame({"game_id": [1, 1, 2], "team": ["BUF", "NSH", "TOR"], "starter_id": [7, 99, 1]})
     s = score_projections(p.reset_index(), actual).set_index("source")
     assert s.loc["dailyfaceoff", "hit_rate"] == 0.5 and s.loc["fallback", "hit_rate"] == 1.0
+
+
+# Shaped like the real DailyFaceoff page: status only under *NewsStrengthName ("Confirmed" / "Likely" / null), no
+# *Status keys, plus the slug/logo/id/headshot keys the real games carry.
+REAL = [{"id": 1, "date": "2026-12-08", "time": "7:00 PM",
+         "homeTeamId": 8, "homeTeamName": "Montreal Canadiens", "homeTeamSlug": "montreal-canadiens",
+         "homeTeamLogo": "https://images.example/mtl.svg",
+         "awayTeamId": 10, "awayTeamName": "Toronto Maple Leafs", "awayTeamSlug": "toronto-maple-leafs",
+         "awayTeamLogo": "https://images.example/tor.svg",
+         "homeGoalieId": 31, "homeGoalieName": "Jakub Dobes", "homeGoalieHeadshotUrl": "https://images.example/31.png",
+         "awayGoalieId": 60, "awayGoalieName": "Joseph Woll", "awayGoalieHeadshotUrl": "https://images.example/60.png",
+         "homeNewsStrengthName": "Confirmed", "awayNewsStrengthName": "Likely"},
+        {"id": 2, "homeTeamName": "Nashville Predators", "homeTeamSlug": "nashville-predators",
+         "awayTeamName": "Buffalo Sabres", "awayTeamSlug": "buffalo-sabres",
+         "homeGoalieName": "Juuse Saros", "awayGoalieName": "Ukko-Pekka Luukkonen",
+         "homeNewsStrengthName": None, "awayNewsStrengthName": "confirmed"}]
+
+
+def test_real_page_shape_news_strength():
+    d = parse_dailyfaceoff(_page(REAL)).set_index("team")
+    assert d.loc["MTL", "goalie_name"] == "Jakub Dobes" and d.loc["MTL", "status"] == "Confirmed"
+    assert d.loc["TOR", "goalie_name"] == "Joseph Woll" and d.loc["TOR", "status"] == "Likely"
+    assert d.loc["NSH", "status"] == "" and d.loc["BUF", "status"] == "confirmed"
+    gg = _gg()
+    tg = gg[["game_id", "team", "game_date"]].drop_duplicates()
+    today = pd.DataFrame({"game_id": [1], "home": ["NSH"], "away": ["BUF"]})
+    p = project(today, _page(REAL), gg, tg, "2026-12-05").set_index("team")
+    assert p.loc["BUF"].confirmed and p.loc["BUF"].source == "dailyfaceoff"
+    assert not p.loc["NSH"].confirmed and p.loc["NSH"].source == "dailyfaceoff"

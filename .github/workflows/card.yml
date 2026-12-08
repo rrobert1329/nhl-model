@@ -1,4 +1,4 @@
-# Every morning (6:07 a.m. Central in winter, 7:07 during daylight time): refresh results and shots, price today's games, write the card.
+# Every morning (6:07 a.m. Central in winter, 7:07 during daylight time): price today's games, write the card.
 # Run it by hand with the same date to re-price after a goalie change (the bet log does not double-count).
 name: card
 on:
@@ -34,17 +34,11 @@ jobs:
           unzip -q "$T/r.zip" -d "$T" && sudo install -m 755 "$T"/rclone-*/rclone /usr/local/bin/rclone
       - name: Pull saved data from Drive
         run: scripts/drive_sync.sh pull-card
-      - name: Fetch new shots (if this fails the card uses the last saved shots)
-        continue-on-error: true
-        run: python -m scripts.studies.fetch_shots --out "$NHL_DATA_DIR/results/fetch_shots" --holdout
-      - name: Fetch new results (if this fails the card uses the last saved results)
-        continue-on-error: true
-        run: python -m scripts.studies.fetch_results --out "$NHL_DATA_DIR/results/fetch_results" --holdout
       - name: Write the card
         env:
           ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
           DAY: ${{ inputs.date }}
         run: python -m scripts.card morning ${DAY:+--date "$DAY"}
-      - name: Push card, logs and refreshed data to Drive
+      - name: Push card and logs to Drive
         if: always()
         run: scripts/drive_sync.sh push-card
