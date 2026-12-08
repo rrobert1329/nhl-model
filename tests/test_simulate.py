@@ -100,3 +100,20 @@ def test_regulation_goals_not_lost():
 def test_remove_en():
     out = remove_en(np.array([3.0, 0.6, 0.2]), SIM)
     assert np.allclose(out, [2.85, 0.5, 0.5])
+
+
+def test_ot_edge_zero_makes_overtime_a_coin_flip_and_leaves_regulation_alone():
+    h, a = np.array([5.0]), np.array([1.5])
+    flip = {**SIM, "ot_goal_rate": 0.0, "shootout_home_win": 0.5}  # every OT game goes to a 50/50 shootout
+    k0 = simulate(h, a, {**SIM, "ot_edge": 0.0}, 20_000, seed=5)
+    k1 = simulate(h, a, {**SIM, "ot_edge": 1.0}, 20_000, seed=5)
+    ref = simulate(h, a, flip, 20_000, seed=5)
+    assert np.array_equal(k0.p_ot, k1.p_ot) and np.array_equal(k0.p_ot, ref.p_ot)  # same regulation draws
+    assert abs(k0.p_home_win[0] - ref.p_home_win[0]) < 0.01  # OT winners split ~50/50
+    assert k1.p_home_win[0] - k0.p_home_win[0] > 0.005  # the strong team's edge is gone at k=0
+
+
+def test_missing_ot_edge_equals_one():
+    h, a = np.array([3.2, 2.5]), np.array([2.7, 3.1])
+    r0, r1 = simulate(h, a, SIM, 2000, seed=7), simulate(h, a, {**SIM, "ot_edge": 1.0}, 2000, seed=7)
+    assert np.array_equal(r0.score_probs, r1.score_probs)

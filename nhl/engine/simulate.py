@@ -10,6 +10,7 @@ How one simulated game works (all games and all copies run side by side as numpy
 - Each minute, each team's goals are a random Poisson count with that minute's rate as its average (usually 0,
   sometimes 1, rarely 2). The score and the pulled-goalie state update after the minute.
 - Tied after 60: up to 5 one-minute steps of 3-on-3 overtime at rate x ot_goal_rate; the first goal wins.
+  Optional `ot_edge` k (default 1) pulls both overtime rates toward their average: k=0 makes overtime a coin flip.
   Still tied: a shootout the home team wins with chance shootout_home_win; the winner gets +1 goal, as the NHL
   records it, so final scores and totals match the official ones.
 """
@@ -74,6 +75,10 @@ def simulate(home_xg: np.ndarray, away_xg: np.ndarray, sim: dict, n_sims: int, s
     ot = sim["ot_goal_rate"]
     p_goal = -np.expm1(-(lam_h + lam_a) * ot)
     p_home_goal = np.divide(lam_h, lam_h + lam_a, out=np.full_like(lam_h, 0.5), where=(lam_h + lam_a) > 0)
+    # ot_edge k: each rate is pulled toward the pair's average (k=1 today's model, 0 = a coin flip). The two rates
+    # still add up to the same total, so only the home share of a goal changes: k*share + (1-k)*0.5.
+    k = sim.get("ot_edge", 1.0)
+    p_home_goal = k * p_home_goal + (1 - k) * 0.5
     open_ = went_ot.copy()
     for _ in range(5):
         scored = open_ & (rng.random((n, n_sims)) < p_goal)
