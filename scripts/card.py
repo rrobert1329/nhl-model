@@ -58,12 +58,9 @@ def blocked(day) -> bool:
 
 
 def model_status() -> str:
-    """One truthful line about the model's grades."""
-    ph = "Phase 3 grade: FAIL (D42)" if (settings.WORK_DIR / "holdout_predictions.parquet").exists() \
-        else "Phase 3 grade: not run yet"
-    rt = "retune: graded (see the retune report)" if (settings.WORK_DIR / "retune_predictions.parquet").exists() \
-        else "retune: not yet graded"
-    return f"{ph}; {rt}"
+    """One truthful line about the model's grades (one-time results recorded in D42/D43)."""
+    return ("Phase 3 grade on 2025-26: FAIL (D42). The one retune (D43, early/late shrink) PASSED its grade on "
+            "2026-27 games to date (481 games, weak evidence)")
 
 
 def snapshot(warns: list):

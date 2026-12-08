@@ -444,3 +444,8 @@ source and bet rules"); Ryne asked that these be set by data or research.**
   check seasons 0.66125 -> 0.66144 (worse by 0.0002, inside the 0.0005 bar). Every nested search tried about 600
   settings and none stopped on time, so the nested predictions are valid. `nhl/params/sim.json` now holds
   `ot_edge` 1.0 and the shrink. Next: the D42 retune grade on 2026-27 to date.
+- **D42 retune grade, 2026-12-08: RETUNE: PASS** (report on Drive `results/score_holdout_20261208_*`). 2026-27 to
+  date (481 games): model 0.6550, home rate 0.6935, frozen 0.6591 (lower than both); calibration slope 1.44
+  (95% range 0.97-1.91) pass, level z = -0.95 pass. Bootstrap (reported only): better than home rate in 100%,
+  frozen in 93.5%. 2025-26 re-scored, seen: 0.6898. The sample is small, so this is weak evidence; the daily card
+  uses this model (D43) and stays paper-only until the D44 go-live test.
