@@ -121,3 +121,14 @@ def test_real_page_shape_news_strength():
     p = project(today, _page(REAL), gg, tg, "2026-12-05").set_index("team")
     assert p.loc["BUF"].confirmed and p.loc["BUF"].source == "dailyfaceoff"
     assert not p.loc["NSH"].confirmed and p.loc["NSH"].source == "dailyfaceoff"
+
+
+def test_real_page_fixture_confirmed_flags():
+    """Trimmed copy of the real 2026-12-08 page: the status must come from *NewsStrengthName, not *NewsStrengthId."""
+    from pathlib import Path
+    d = parse_dailyfaceoff(Path(__file__).parent.joinpath("fixtures", "dailyfaceoff_2026-12-08.html").read_text(
+        encoding="utf-8")).set_index("team")
+    got = {t: (r.goalie_name, r.status) for t, r in d.iterrows()}
+    assert got == {"OTT": ("Linus Ullmark", "Confirmed"), "ANA": ("Lukas Dostal", ""),
+                   "FLA": ("Jacob Markstrom", "Confirmed"), "BOS": ("Jeremy Swayman", "Confirmed"),
+                   "CAR": ("Pyotr Kochetkov", "Likely"), "NYR": ("Dylan Garand", "Confirmed")}

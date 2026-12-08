@@ -87,7 +87,7 @@ def parse_dailyfaceoff(html: str) -> pd.DataFrame:
                 name = _text(d[gkey])
                 if code and name and "name" in gkey.lower() or code and name and isinstance(d[gkey], dict):
                     # the real page keeps it under homeNewsStrengthName / awayNewsStrengthName (or null)
-                    news = [k for k in d if "newsstrength" in k.lower() and (not side or side in k.lower())]
+                    news = [k for k in d if k.lower().endswith("newsstrengthname") and (not side or side in k.lower())]
                     stat = [k for k in d if "status" in k.lower() and
                             (not side or side in k.lower() or "goalie" in k.lower() or k.lower() == "status")]
                     st = next((str(d[k] or "") for k in news + stat), "")
