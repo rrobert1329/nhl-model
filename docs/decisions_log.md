@@ -410,3 +410,30 @@ any 2025-26 or 2026-27 number is seen).**
   shrink values on the nested predictions, s_early for games in October-November and s_late for December-April
   (same formula, same keep/drop: both values together vs no shrink). Everything else in D43 stands. Diagnostics
   report: Drive `results/retune_diagnostics_20261208_*`.
+
+**D44. 2026-12-08 - Daily card rules (Phase 4-5), from research (reports in /home/claude/research_notes/"NHL goalie
+source and bet rules"); Ryne asked that these be set by data or research.**
+- Projected goalies: DailyFaceoff's starting-goalies page for the day (its robots.txt allows the page; never its
+  /api/), read once at the card run. Fallback when a team is missing there: the goalie with the most starts in the
+  team's last 10 games, except that if the team played yesterday and he started, the team's other most-used goalie.
+  Every projection is logged and scored against the real starter the next morning (goalie reliability log).
+  Morning projections are "unconfirmed"; the card says so.
+- Odds: The Odds API (secret ODDS_API_KEY), sport icehockey_nhl, market h2h, regions us and eu (eu holds Pinnacle).
+  Snapshots: morning (card run), and two close snapshots (about 5:47 p.m. and 8:47 p.m. Central); a game's close =
+  the last snapshot before its start. All snapshots kept in odds_log.
+- Fair market price: Pinnacle's no-vig line by the power method (Clarke, Kovalchik & Ingram 2017); if Pinnacle is
+  missing, the median no-vig price across books. The bet is placed at the best price across US books.
+- The model's chance is the retuned pure model (D43), never blended with the market (design: lines are never model
+  inputs).
+- A play needs expected value (model chance x decimal best price - 1) of at least 3% for favourites and lines
+  between -110 and +110, and at least 5% for underdogs of +111 or longer (research: published NHL practice 1-4%,
+  raised because the model is unproven and was overconfident). At most 3 plays a day, the highest EV first. If a
+  team's goalie is unconfirmed, the play must also clear its bar with that team's other goalie in net.
+- Stakes are logged two ways for comparison: flat 1 unit, and quarter Kelly capped at 1% of bankroll per bet and 3%
+  per day (Baker & McHale 2013).
+- Paper only to start. Go-live test (decided now, before any card exists): at least 250 paper plays over at least
+  two months, average closing-line value against Pinnacle's no-vig close above +1% with p < 0.05, at least 55% of
+  plays beating the close, and positive for both favourites and underdogs. Ryne decides to go live; if closing-line
+  value is zero or below after 300 plays, the model is reworked.
+- Times (Central, standard time; GitHub runs in UTC so they shift an hour in summer): data 4:27, card 6:07, closes
+  5:47 p.m. and 8:47 p.m.; next morning's card run settles yesterday's plays and computes closing-line value.
