@@ -9,6 +9,7 @@ import requests
 
 from nhl.card.goalies import _starters
 from nhl.engine.calibrate import shrink_probs
+from nhl.engine.arenas import NEUTRAL_VENUES
 from nhl.engine.games import build_games
 from nhl.engine.ratings import _norm_id, expected_goals
 from nhl.engine.simulate import remove_en, simulate
@@ -33,6 +34,12 @@ def parse_day(js: dict, day) -> pd.DataFrame:
     df = pd.DataFrame(rows, columns=SLATE_COLS)
     df["home"], df["away"] = normalize_column(df.home), normalize_column(df.away)
     return df
+
+
+def split_unknown_venues(slate: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """(games we can price, neutral-site games at a venue we have no location/time zone for)."""
+    bad = slate.neutral.astype(bool) & (~slate.venue.isin(list(NEUTRAL_VENUES)) | slate.venue_tz.isna())
+    return slate[~bad].reset_index(drop=True), slate[bad].reset_index(drop=True)
 
 
 def slate(day, get=requests.get) -> pd.DataFrame:

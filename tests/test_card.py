@@ -141,14 +141,16 @@ def test_max_three_plays_by_ev():
 
 def test_alt_goalie_rule():
     unconf = CONF.assign(confirmed=[False, True])  # TOR's goalie unconfirmed
-    # with TOR's backup the home chance falls below the bar -> no play
+    # betting TOR: with TOR's backup the home chance falls below the bar -> no play
     assert P.plays(priced(0.56, alt_h=0.50), fair(-110, -110), unconf).empty
     # same numbers but TOR confirmed -> the play stands
     assert len(P.plays(priced(0.56, alt_h=0.50), fair(-110, -110), CONF)) == 1
-    # MTL unconfirmed: its backup in net must also leave the home play above the bar
+    # only the bet team's backup counts: MTL unconfirmed does not block a TOR play
     unconf_a = CONF.assign(confirmed=[True, False])
-    assert P.plays(priced(0.56, alt_a=0.53), fair(-110, -110), unconf_a).empty
-    assert len(P.plays(priced(0.56, alt_a=0.58), fair(-110, -110), unconf_a)) == 1
+    assert len(P.plays(priced(0.56, alt_a=0.40), fair(-110, -110), unconf_a)) == 1
+    # betting MTL (p_home 0.44 -> MTL 0.56) with MTL unconfirmed: its backup (home 0.50 -> MTL 0.50) fails
+    assert P.plays(priced(0.44, alt_a=0.50), fair(-110, -110), unconf_a).empty
+    assert list(P.plays(priced(0.44, alt_a=0.42), fair(-110, -110), unconf_a).side) == ["away"]
 
 
 def test_stakes_flat_and_quarter_kelly_capped():
@@ -198,9 +200,22 @@ def test_settle_win_loss_void_and_clv():
     assert out.loc[1, "result"] == "win" and out.loc[1, "units"] == pytest.approx(d - 1)
     fair_close = devig_power(_prob(-150), _prob(130))[0]
     assert out.loc[1, "clv"] == pytest.approx(d / (1 / fair_close) - 1)
-    assert out.loc[2, "result"] == "void" and out.loc[2, "units"] == 0   # not played on its day: postponed
+    assert out.loc[2, "result"] == "open"   # no final yet, schedule not saying postponed: retry tomorrow
     lost = P.settle(bet("away"), results, odds_log(), TODAY + timedelta(days=1)).iloc[0]
     assert lost.result == "loss" and lost.units == -1 and lost.units_kelly == -lost.stake_kelly
+
+
+def test_settle_void_only_when_postponed_or_three_days():
+    empty = pd.DataFrame(columns=["game_id", "home_goals", "away_goals"])
+    # one day later, no final, schedule still OK (or game not listed): stays open, retried tomorrow
+    ok = pd.DataFrame(dict(game_id=[1], schedule_state=["OK"], home_goals=[np.nan], away_goals=[np.nan]))
+    assert P.settle(bet("home"), ok, odds_log(), TODAY + timedelta(days=1)).result.iloc[0] == "open"
+    assert P.settle(bet("home"), empty, odds_log(), TODAY + timedelta(days=2)).result.iloc[0] == "open"
+    # schedule says postponed -> void
+    ppd = ok.assign(schedule_state="PPD")
+    assert P.settle(bet("home"), ppd, odds_log(), TODAY + timedelta(days=1)).result.iloc[0] == "void"
+    # three days with no final -> void
+    assert P.settle(bet("home"), empty, odds_log(), TODAY + timedelta(days=3)).result.iloc[0] == "void"
 
 
 def test_settle_leaves_todays_plays_open():
@@ -227,7 +242,7 @@ def data(tmp_path, monkeypatch):
     monkeypatch.setattr(C, "load_models", lambda: (NO_ADJ, SIM))
     monkeypatch.setattr(C, "N_SIMS", 1000)
     monkeypatch.setattr(C, "fetch_dailyfaceoff", lambda d: "")
-    monkeypatch.setattr(C, "fetch_scores", lambda d: pd.DataFrame(columns=["game_id", "home_goals", "away_goals"]))
+    monkeypatch.setattr(C, "fetch_results", lambda d: pd.DataFrame(columns=["game_id", "schedule_state", "home_goals", "away_goals"]))
     return tmp_path
 
 
@@ -266,6 +281,21 @@ def test_no_key_card_has_model_prices_only(data, monkeypatch):
     card = (data / "cards" / f"card_{TODAY}.md").read_text()
     assert "WARN" in card and "TOR" in card
     assert not (data / "work" / "bet_log.parquet").exists() or pd.read_parquet(data / "work" / "bet_log.parquet").empty
+
+
+def test_split_unknown_venues():
+    sl = slate_df().assign(neutral=[True, False], venue=["Nowhere Arena", None], venue_tz=["Europe/Oslo", None])
+    ok, bad = S.split_unknown_venues(sl)
+    assert list(ok.game_id) == [9002] and list(bad.game_id) == [9001]
+
+
+def test_unknown_neutral_venue_skips_game_not_card(data, monkeypatch):
+    sl = slate_df().assign(neutral=[True, False], venue=["Nowhere Arena", None], venue_tz=["Europe/Oslo", None])
+    monkeypatch.setattr(C, "slate", lambda d: sl)
+    monkeypatch.delenv("ODDS_API_KEY", raising=False)
+    assert C.run("morning", TODAY) == 0
+    card = (data / "cards" / f"card_{TODAY}.md").read_text()
+    assert "Nowhere Arena" in card and "| NYR @ BOS |" in card and "| MTL @ TOR |" not in card
 
 
 def test_no_games_day(data, monkeypatch):

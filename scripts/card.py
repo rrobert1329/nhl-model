@@ -16,7 +16,7 @@ from nhl import settings
 from nhl.card.goalies import _starters, fetch_dailyfaceoff, parse_dailyfaceoff, project, score_projections
 from nhl.card.odds import fair_and_best, fetch_odds, odds_table
 from nhl.card.plays import LOG_COLS, american_to_decimal, append_day, plays, settle
-from nhl.card.slate import price_slate, slate
+from nhl.card.slate import price_slate, slate, split_unknown_venues
 from nhl.engine.ratings import RatingParams, _norm_id
 from nhl.ingest.nhl_api import fetch_json, parse_scores
 from nhl.teams import UnknownTeam
@@ -31,9 +31,14 @@ def load_models():
     return RatingParams.load(), load_sim()
 
 
-def fetch_scores(day) -> pd.DataFrame:
-    """Final scores of one day's games from the NHL API."""
-    return parse_scores(fetch_json(f"/score/{day}"))
+def fetch_results(day) -> pd.DataFrame:
+    """One day's games: final scores (NaN if not final) and the schedule's state (OK, PPD, CNCL...)."""
+    scores = parse_scores(fetch_json(f"/score/{day}"))[["game_id", "home_goals", "away_goals"]]
+    js = fetch_json(f"/schedule/{day}")
+    states = pd.DataFrame([dict(game_id=g["id"], schedule_state=g.get("gameScheduleState"))
+                           for d in js.get("gameWeek", []) if str(d["date"]) == str(day) for g in d.get("games", [])],
+                          columns=["game_id", "schedule_state"])
+    return states.merge(scores, on="game_id", how="outer")
 
 
 def _read(name):
@@ -150,11 +155,14 @@ def _yesterday(day, gg, warns) -> tuple[list, object]:
     due = log[(log.result == "open") & (pd.to_datetime(log.date).dt.date < day)] if log is not None else []
     if len(due):
         try:
-            res = pd.concat([fetch_scores(d) for d in sorted(pd.to_datetime(due.date).dt.date.unique())])
+            res = pd.concat([fetch_results(d) for d in sorted(pd.to_datetime(due.date).dt.date.unique())])
             log = settle(log, res, _read("odds_log.parquet") if _read("odds_log.parquet") is not None
                          else pd.DataFrame(columns=["game", "taken_at"]), day)
             _write(log, "bet_log.parquet")
             for r in log.loc[due.index].itertuples():
+                if r.result == "open":
+                    lines.append(f"{r.team} at {_am(r.american)} ({r.date}): no final score yet, still open.")
+                    continue
                 clv = "" if pd.isna(r.clv) else f", closing-line value {100 * r.clv:+.1f}%"
                 lines.append(f"{r.team} at {_am(r.american)} ({r.date}): {r.result}, {r.units:+.2f} units{clv}.")
         except Exception as e:
@@ -183,7 +191,10 @@ def morning(day) -> int:
     warns = []
     tg, gg = pd.read_parquet(settings.WORK_DIR / "team_games.parquet"), pd.read_parquet(settings.WORK_DIR / "goalie_games.parquet")
     ylines, bet_log = _yesterday(day, gg, warns)
-    games = slate(day)
+    games, skipped = split_unknown_venues(slate(day))
+    for g in skipped.itertuples():
+        warns.append(f"{g.away} @ {g.home} is at a neutral site we have no location for ({g.venue}): "
+                     "game skipped, add the venue to NEUTRAL_VENUES.")
     starters = priced = fb = remaining = None
     new = pd.DataFrame(columns=LOG_COLS)
     if len(games):

@@ -37,8 +37,9 @@ def plays(priced: pd.DataFrame, fair_best: pd.DataFrame, confirmed: pd.DataFrame
                 continue
             to_side = (lambda p: p) if side == "home" else (lambda p: 1 - p)
             dec, bar = american_to_decimal(price), ev_bar(price)
-            chances = [r.p_home] + [getattr(r, f"p_home_alt_{t}_goalie") for t in ("home", "away")
-                                    if not conf.get((r.game_id, getattr(r, t)), False)]
+            # D44: "that team's other goalie" = the team being bet on, only if its goalie is unconfirmed
+            chances = [r.p_home] + ([getattr(r, f"p_home_alt_{side}_goalie")]
+                                    if not conf.get((r.game_id, getattr(r, side)), False) else [])
             evs = [to_side(p) * dec - 1 for p in chances]
             if min(evs) < bar:
                 continue
@@ -70,17 +71,26 @@ def _fair_close(odds_log: pd.DataFrame, game, commence_utc) -> float:
     return float(fair_and_best(s).fair_home.iloc[0])
 
 
+VOID_AFTER_DAYS = 3
+
+
 def settle(bet_log: pd.DataFrame, results: pd.DataFrame, odds_log: pd.DataFrame, today) -> pd.DataFrame:
     """Settle open plays dated before `today`. results = final scores (game_id, home_goals, away_goals) for those
-    dates; a play whose game has no final score on its day was postponed: void. Units at the price taken.
+    dates, optionally with schedule_state (NHL schedule). Void if the schedule says postponed/cancelled (not OK)
+    or 3+ days passed with no final; otherwise the play stays open for the next morning. Units at the price taken.
     CLV = decimal price taken / fair decimal close - 1 (close = last snapshot before the start, Pinnacle no-vig)."""
     log = bet_log.reset_index(drop=True)
     res = results.drop_duplicates("game_id").set_index("game_id")
-    due = (log.result == "open") & (pd.to_datetime(log.date).dt.date < pd.Timestamp(today).date())
+    final = res.index[res.home_goals.notna() & res.away_goals.notna()] if len(res) else res.index
+    state = res.schedule_state if "schedule_state" in res else pd.Series(dtype=object)
+    today = pd.Timestamp(today).date()
+    due = (log.result == "open") & (pd.to_datetime(log.date).dt.date < today)
     for i in log.index[due]:
         r = log.loc[i]
-        if r.game_id not in res.index:
-            log.loc[i, ["result", "units", "units_kelly"]] = ["void", 0.0, 0.0]
+        if r.game_id not in final:
+            st = state.get(r.game_id)
+            if (isinstance(st, str) and st != "OK") or (today - pd.Timestamp(r.date).date()).days >= VOID_AFTER_DAYS:
+                log.loc[i, ["result", "units", "units_kelly"]] = ["void", 0.0, 0.0]
             continue
         hg, ag = res.loc[r.game_id, ["home_goals", "away_goals"]]
         won = hg > ag if r.side == "home" else ag > hg
