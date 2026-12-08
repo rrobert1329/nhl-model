@@ -39,3 +39,18 @@ def test_study_workflow_parses():
     assert "retune_diagnostics" in wf["on"]["workflow_dispatch"]["inputs"]["study"]["options"]
     assert "retune" in wf["on"]["workflow_dispatch"]["inputs"]["study"]["options"]
     assert "holdout_predictions.parquet" in (WF.parents[1] / "scripts" / "drive_sync.sh").read_text()
+
+
+def test_card_workflows():
+    card, close = load("card.yml"), load("close.yml")
+    assert card["on"]["schedule"][0]["cron"] == "7 12 * * *" and "date" in card["on"]["workflow_dispatch"]["inputs"]
+    assert [s["cron"] for s in close["on"]["schedule"]] == ["47 23 * * *", "47 2 * * *"]
+    for wf, job in ((card, "card"), (close, "close")):
+        assert wf["concurrency"] == {"group": "card", "cancel-in-progress": False}
+        steps = wf["jobs"][job]["steps"]
+        push = [s for s in steps if "drive_sync.sh push-card" in s.get("run", "")]
+        assert len(push) == 1 and push[0]["if"] == "always()"
+        text = (WF / f"{job}.yml").read_text()
+        assert text.count("ODDS_API_KEY") == 2 and "${{ secrets.ODDS_API_KEY }}" in text  # name + secrets reference only
+    assert all(s.get("continue-on-error") for s in card["jobs"]["card"]["steps"] if "fetch_" in s.get("run", ""))
+    assert "pull-card" in (WF.parents[1] / "scripts" / "drive_sync.sh").read_text()

@@ -21,7 +21,7 @@ measured mainly by closing-line value (CLV) and by whether lines move toward the
 Times are Claude's call, not yet confirmed by Ryne (D14).
 
 1. ~4:30 AM - GitHub Action pulls last night's results and MoneyPuck updates, runs the data checks, refits team ratings.
-2. ~5:30 AM - pull probable goalies and lineup news; pull a morning odds snapshot (one Odds API call).
+2. ~6:07 AM - (see Daily card below) pull probable goalies; pull a morning odds snapshot.
 3. ~6:00 AM - the model prices every game; the card is written with plays where model and book differ enough.
 4. Ryne bets early morning.
 5. 6 PM - the existing closing-line snapshot (keep the Apps Script or move it into the repo; builder's choice).
@@ -79,12 +79,39 @@ Goalie and odds inputs: not built yet (phases 4-5). The engine (phase 2) is buil
 
 ## 7. Steps
 
-Not built yet (phase 5).
+See "Daily card" above: `daily-data`, then `card`, then two `close` snapshots.
 
 ## 8. Definition of done
 
-Not built yet (phase 5).
+A card file for today is on Drive, the three logs are updated, and the card lists every warning.
 
 ## 9. Edge cases
 
-Not built yet (phase 5; add cases as they appear).
+Add cases as they appear.
+
+## Daily card (built, D44)
+
+**What runs, and when (Central, standard time; GitHub uses UTC, so in summer each job lands an hour later on the clock):**
+
+| Time | Job | What it does |
+|---|---|---|
+| 4:27 a.m. | `daily-data` | downloads and checks the NHL data (see CHECKS.md). A BLOCK here means no card. |
+| 6:07 a.m. | `card` | fetches new shots and results, reads the projected goalies, prices every game, writes the card. |
+| 5:47 p.m. and 8:47 p.m. | `close` | saves an odds snapshot. A game's closing line is the last snapshot before it starts. |
+
+The next morning's `card` run settles yesterday's plays and works out closing-line value (CLV: did the price move our way after we bet).
+
+**The rules in plain words (D44):**
+- Goalies: the starting-goalie page on DailyFaceoff. If a team is missing, we use the goalie with the most starts in the team's last 10 games (or the other goalie if he started yesterday). Morning goalies are "unconfirmed"; the card says so.
+- The fair price is Pinnacle's price with the bookmaker's margin removed (median of all books if Pinnacle is missing). The bet price is the best one across US books.
+- The model's win chance is never mixed with the market. Odds are only for comparing.
+- A play needs expected value (EV) of at least 3% for favourites and lines from -110 to +110, and at least 5% for underdogs of +111 or longer. EV = model chance x decimal price - 1.
+- At most 3 plays a day, highest EV first. If a goalie is unconfirmed, the play must also clear its bar with that team's other goalie in net.
+- Stakes are logged two ways: flat 1 unit, and quarter Kelly (capped at 1% per bet, 3% per day).
+
+**How to read the card** (`cards/card_<date>.md` on Drive): the top lines list warnings. Then each game shows both goalies (confirmed or not), the model's chance, the fair price, the best price and the EV. "PLAY" rows are the bets. No PLAY rows is a normal result.
+
+**Paper only.** Plays are logged, not bet with money. Go-live test (written before any card existed): at least 250 paper plays over at least two months, average CLV against Pinnacle's no-vig close above +1% with p < 0.05, at least 55% of plays beating the close, and positive for both favourites and underdogs. Ryne decides to go live. If CLV is zero or below after 300 plays, the model is reworked.
+
+**Buybacks when a goalie changes.** Check the goalies again after morning skate. If a starter changed, run the `card` workflow by hand (Actions > card > Run workflow) and type the same date. It re-prices with the new goalie. The bet log never double-counts a play, so re-running is safe.
+

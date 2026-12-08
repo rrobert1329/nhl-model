@@ -9,10 +9,10 @@ Layers: **Process**, **Toolbox**, **Proof**, **Model** (fixed in a version branc
 2. **DONE 2026-12-04: Phase 2** ratings and simulator: engine, tuned settings (D40), late-game fit (D39), history run
    2015-2024 with 10,000 simulations on Drive `work/history_predictions.parquet`.
 3. **Phase 3:** accuracy backtest against simple baselines (no odds needed).
-4. **Phase 4:** goalie and lineup feed, with reliability tracking.
-5. **Phase 5:** daily card, odds snapshots, bet log, CLV; paper-only for about 2 weeks, then live.
+4. **DONE 2026-12-08: Phase 4** goalie feed (DailyFaceoff + fallback) with a reliability log (`goalie_log`).
+5. **DONE 2026-12-08: Phase 5** daily card, odds snapshots, bet log (`card.yml`, `close.yml`); paper-only until the D44 go-live test is met.
 6. **Phase 6:** market check on live bets (CLV, line movement).
-7. **Goalie-projection source:** not chosen yet (a lineup site or the NHL API game preview; decide in phase 4).
+7. **DONE 2026-12-08: Goalie-projection source** decided in D44: DailyFaceoff starting-goalies page, with a fallback rule.
 8. **Empty-net timing and rates:** fit from MoneyPuck shot/event data or published rates; must be validated.
 9. **Historical-odds backtest:** only when Odds API credits allow.
 10. **DONE 2026-12-04: Phase 1 hand-off.** First backfill run passed ("Data OK with warnings", 2008-09 to 2026-12-03).
@@ -31,8 +31,7 @@ Layers: **Process**, **Toolbox**, **Proof**, **Model** (fixed in a version branc
 None yet.
 13. **Separate playoff engine (later, D32):** playoff hockey (5-on-5 sudden-death overtime, no shootout) gets its own
     engine and its own design conversation before the spring playoffs.
-14. **Closing-line snapshots stopped (open, before the betting phase):** the old 6 PM Apps Script's daily files in
-    "Hockey Data" end on 2026-11-05. CLV needs closing lines: fix the script or replace it with a GitHub job (phase 5).
+14. **DONE 2026-12-08: Closing-line snapshots** replaced by the `close.yml` GitHub job (two Odds API snapshots a day, D44). The old Apps Script is retired.
 15. **Simulator realism (decided D41: fix attempt missed its bar; fallback in effect — Phase 3 grades moneylines only, overtime/puck line/totals known-biased; redesign = future decision):** overtime share runs about 1.5-2.5 points low (tuning 20.1% vs
     22.6% real) and games with an empty-net goal run low (25% vs 27-32% real, same definition). Empty-net goals drift
     0.150 -> 0.179 per team-game from the tuning to the check seasons. One suspect: the pulled goalie is redrawn each

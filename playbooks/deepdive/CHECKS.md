@@ -36,6 +36,16 @@ By the calendar, never by what the data looks like:
 - "All 32 teams present" fails: BLOCK, but only a WARN while today is within 14 days after the season's first game in the data.
 - The new season's goalie zip returns HTTP 404: WARN before Oct 20 (MoneyPuck has not published it yet), BLOCK after. Any other download error BLOCKs.
 
+## Card checks (D44)
+
+| Situation | Result |
+|---|---|
+| Today's data report is a BLOCK | no card is written |
+| Odds missing or the feed fails | WARN, the card has no plays |
+| DailyFaceoff page unreadable, or a team missing | WARN, fallback goalie rule used |
+| Neutral-site game at a venue we do not know | game skipped, WARN |
+| The shot or results fetch fails in the card job | the card uses the last saved data (the fetch step shows a warning in Actions) |
+
 ## Warn (card runs, flagged)
 
 | Check | Built |

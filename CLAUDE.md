@@ -42,10 +42,15 @@ Two GitHub workflows live in `.github/workflows/`:
 - **playbook-sync**: when a change to `playbooks/deepdive/` lands on `main`, it copies the playbook to Drive
   `NHL_Data/playbook/` with a `VERSION.txt` saying which commit it is.
 
-Both use rclone with a Drive remote named `gdrive:`. Six repo secrets are needed (Settings > Secrets and variables >
+Both use rclone with a Drive remote named `gdrive:`. Seven repo secrets are needed (the six below, plus `ODDS_API_KEY` from The Odds API for the card) (Settings > Secrets and variables >
 Actions; same values as `cbb-model`'s, except the folder id): `RCLONE_CONFIG_GDRIVE_TYPE`,
 `RCLONE_CONFIG_GDRIVE_SCOPE`, `RCLONE_CONFIG_GDRIVE_TOKEN`, `RCLONE_CONFIG_GDRIVE_CLIENT_ID`,
 `RCLONE_CONFIG_GDRIVE_CLIENT_SECRET`, and `RCLONE_CONFIG_GDRIVE_ROOT_FOLDER_ID` (the id of the new `NHL_Data` folder).
+
+- **card**: every morning at 6:07 a.m. Central (12:07 UTC; an hour later on the clock in summer): fetches new shots and results, runs `python -m scripts.card morning`, pushes the card and logs to Drive. Run by hand with a `date` to re-price after a goalie change.
+- **close**: 5:47 p.m. and 8:47 p.m. Central (23:47 and 02:47 UTC): runs `python -m scripts.card close`, saving an odds snapshot.
+
+Both use `ODDS_API_KEY` (repo secret) and share one concurrency group so they never write the logs together.
 
 Checklist (needs Ryne; a code session cannot do it):
 1. Create the Drive folder `NHL_Data`.
@@ -63,6 +68,7 @@ Checklist (needs Ryne; a code session cannot do it):
 | Design (origin only, not a living file) | `docs/superpowers/specs/2026-12-04-nhl-model-design.md` |
 | Decisions D1-D14 and later | `docs/decisions_log.md` |
 | The playbook: the one source of truth for the daily card | `playbooks/deepdive/` (`PROCESS.md`, `CHECKS.md`, `NOTES.md`, `toolbox/`) |
+| Daily card | `scripts/card.py`; outputs on Drive: `cards/card_<date>.md`, `work/bet_log.parquet`, `work/goalie_log.parquet`, `work/odds_log.parquet`, `raw/dailyfaceoff/<date>.html`; rules in D44 |
 | Code | `nhl/` (`settings.py` = paths, season naming, data-source addresses) |
 | Tests | `tests/` |
 | Data (never in git) | Drive `NHL_Data/`: `raw/` (downloads as received), `work/` (cleaned tables), `reports/` (check reports), `playbook/` (copy of the playbook, with `VERSION.txt`) |
