@@ -378,3 +378,29 @@ any 2025-26 or 2026-27 number is seen).**
     2015-2026 (new permanent check in `build_games`), so the result is not a swapped-teams data error.
   - Next under D42: one retune is allowed, with its idea and reason written here first, values picked on 2015-2022
     only, judged on 2026-27 to date. Phase 4's betting work waits. Awaiting Ryne's decision on the retune idea.
+
+**D43. 2026-12-08 - The one retune (D42): plan, written before any retune number is run.** Agreed with Ryne.
+- Readings of D42: the one retune may hold several pieces, each kept or dropped on its own by the D25 rule (gain >=
+  0.0005 on tuning 2015-2022, check seasons 2023-2024 not worse by more than 0.0005), in the order below. For the
+  shrink, "tuning log loss" means **nested** predictions: each of 2018-19..2022-23 predicted with settings tuned only
+  on earlier seasons (from 2015), because predictions on seasons the settings were fitted to look calibrated by
+  construction.
+- Why a retune is needed: the 2025-26 grade failed on overconfidence (slope 0.81). Research (report "NHL model retune
+  options", 2026-12-08) points to three causes a team model can fix: overtime/shootout games treated as decided by
+  team strength; almost no regression to the mean between seasons (carryover 0.9998); and no shrink of the final
+  chance. Re-picking the same settings on the same seasons would return the same values.
+- Step 0, information only (decides nothing): log loss split by regulation vs OT/shootout games, calibration slope
+  by season and by month (Oct-Nov vs later), and a carryover x prior grid of tuning log loss, all on seasons
+  already seen (2015-2025). No 2026-27 game is used before the grade.
+- Piece (a), overtime edge: in the simulator's overtime, each team's scoring rate is pulled toward the two teams'
+  average: rate' = k x rate + (1 - k) x average (k = 1 is today's model). k picked from {0, 0.25, 0.5, 0.75, 1} by
+  simulated log loss on 2015-2022 (2,000 simulations per game), then keep/drop against k = 1.
+- Piece (b), carryover and prior: re-picked together (other settings fixed) by the same search as D40, started at
+  carryover 0.7 and at the best grid point; keep/drop against today's pair.
+- Piece (c), final shrink toward the home rate: p' = 1/(1+exp(-(h + s x (logit p - h)))), h = logit of the
+  2015-2022 home win rate; s fitted by maximum likelihood on the nested predictions (built with (a) and (b) as
+  kept); keep/drop on nested tuning log loss and on the check seasons.
+- (c) comes after (b) because the shrink must be fitted to the final model's own predictions.
+- The model with the kept pieces is graded per D42 on 2026-27 games to date; 2025-26 re-scored, labelled "seen".
+- Whatever the grade says, this retuned model is the model the daily card uses (Ryne, Q3). The card says plainly
+  whether it passed, and bets stay paper-only until the closing-line-value rule (to be set in D44) is met.
