@@ -241,6 +241,7 @@ def run(out, budget_min=300.0, nested_min=20.0, b_min=60.0, grid_start=(0.9, 50.
         for table in (games, tg, gg):
             refuse_locked(table)
         start, sim = RatingParams.load(), hr.load_sim()
+        sim = {k: v for k, v in sim.items() if k != "shrink"}  # the retune decides the shrink afresh
 
         a = piece_a(games, tg, gg, start, sim, sims, seed)
         sim_k = {**sim, "ot_edge": a["k"]}

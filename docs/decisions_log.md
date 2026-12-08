@@ -437,3 +437,10 @@ source and bet rules"); Ryne asked that these be set by data or research.**
   value is zero or below after 300 plays, the model is reworked.
 - Times (Central, standard time; GitHub runs in UTC so they shift an hour in summer): data 4:27, card 6:07, closes
   5:47 p.m. and 8:47 p.m.; next morning's card run settles yesterday's plays and computes closing-line value.
+- **D43 retune outcome, 2026-12-08** (study `retune`, 18 minutes, report on Drive `results/retune_20261208_*`):
+  piece (a) overtime edge **dropped** (best k = 1, today's model); piece (b) carryover/prior **dropped** (the search
+  returned today's values from both starts); piece (c) early/late shrink **kept**: s_early 0.809 (October-November
+  games), s_late 1.151 (December-April), home rate 0.540. Nested tuning log loss 0.66263 -> 0.66203 (gain 0.0006);
+  check seasons 0.66125 -> 0.66144 (worse by 0.0002, inside the 0.0005 bar). Every nested search tried about 600
+  settings and none stopped on time, so the nested predictions are valid. `nhl/params/sim.json` now holds
+  `ot_edge` 1.0 and the shrink. Next: the D42 retune grade on 2026-27 to date.

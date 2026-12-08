@@ -206,7 +206,8 @@ def test_run_nothing_kept_writes_unchanged_proposals(monkeypatch, tmp_path):
     assert json.loads((out / "ratings_proposed.json").read_text()) == PARAMS.to_dict()
     sim = json.loads((out / "sim_proposed.json").read_text())
     assert sim["ot_edge"] == 1.0 and "shrink" not in sim
-    assert {k: v for k, v in sim.items() if k != "ot_edge"} == SIM
+    drop = ("ot_edge", "shrink")
+    assert {k: v for k, v in sim.items() if k not in drop} == {k: v for k, v in SIM.items() if k not in drop}
     text = (out / "report.md").read_text()
     assert text.count("DROPPED") >= 3 and "KEPT" not in text
     assert params_digest() == before

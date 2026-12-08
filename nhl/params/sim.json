@@ -1,40 +1,46 @@
 {
-  "_notes": "Fitted by the fit_latergame study on tuning seasons 2015-2022 (see D38 and the study report). Time in each game state is estimated from the shot stream: each gap between shots is split in half, each half taking the empty-net state seen at the shot on its side. score_effect[lead]: goals per minute in that lead state (both nets in) / goals the same team would score in that time at its own season rate, scaled so the time-weighted average is 1. pull_share[deficit][minutes_left]: share of that minute the trailing team's net was empty. en_goal_for_mult / en_goal_against_mult: goals by the trailing / leading team while the trailing net was empty in the last 5 minutes / goals expected at normal rate x score effect. ot_goal_rate: OT-winning goals per team-minute of 3-on-3 / regulation goals per team-minute with both nets in. shootout_home_win: share of shootouts won by the home team. en_offset: empty-net goals per team per game in the shots (all periods); the ratings already count these, so Task 7 subtracts it from each side's expected goals before simulating (remove_en, floor 0.5 per 60); simulate() itself does not use it.",
-  "score_effect": {
-    "-3": 1.0338710057709033,
-    "-2": 1.0824410553483417,
-    "-1": 1.0479082843162615,
-    "0": 0.9690828627168971,
-    "1": 0.9779057212832053,
-    "2": 0.9972507124759307,
-    "3": 0.962095684910313
+ "_notes": "Fitted by the fit_latergame study on tuning seasons 2015-2022 (see D38 and the study report). Time in each game state is estimated from the shot stream: each gap between shots is split in half, each half taking the empty-net state seen at the shot on its side. score_effect[lead]: goals per minute in that lead state (both nets in) / goals the same team would score in that time at its own season rate, scaled so the time-weighted average is 1. pull_share[deficit][minutes_left]: share of that minute the trailing team's net was empty. en_goal_for_mult / en_goal_against_mult: goals by the trailing / leading team while the trailing net was empty in the last 5 minutes / goals expected at normal rate x score effect. ot_goal_rate: OT-winning goals per team-minute of 3-on-3 / regulation goals per team-minute with both nets in. shootout_home_win: share of shootouts won by the home team. en_offset: empty-net goals per team per game in the shots (all periods); the ratings already count these, so Task 7 subtracts it from each side's expected goals before simulating (remove_en, floor 0.5 per 60); simulate() itself does not use it.",
+ "score_effect": {
+  "-3": 1.0338710057709033,
+  "-2": 1.0824410553483417,
+  "-1": 1.0479082843162615,
+  "0": 0.9690828627168971,
+  "1": 0.9779057212832053,
+  "2": 0.9972507124759307,
+  "3": 0.962095684910313
+ },
+ "pull_share": {
+  "1": {
+   "1": 0.8840096803497416,
+   "2": 0.6551835050631647,
+   "3": 0.19011170010372525,
+   "4": 0.023962783681439885,
+   "5": 0.003851645679638271
   },
-  "pull_share": {
-    "1": {
-      "1": 0.8840096803497416,
-      "2": 0.6551835050631647,
-      "3": 0.19011170010372525,
-      "4": 0.023962783681439885,
-      "5": 0.003851645679638271
-    },
-    "2": {
-      "1": 0.8004369729690687,
-      "2": 0.8079290780141843,
-      "3": 0.5410157435919677,
-      "4": 0.19146992920698833,
-      "5": 0.04830048016173869
-    },
-    "3": {
-      "1": 0.22342144408159081,
-      "2": 0.21612810585432263,
-      "3": 0.20262304187021118,
-      "4": 0.13444031112614138,
-      "5": 0.08618875864141869
-    }
+  "2": {
+   "1": 0.8004369729690687,
+   "2": 0.8079290780141843,
+   "3": 0.5410157435919677,
+   "4": 0.19146992920698833,
+   "5": 0.04830048016173869
   },
-  "en_goal_for_mult": 2.1099564935194315,
-  "en_goal_against_mult": 5.986867905147666,
-  "ot_goal_rate": 2.2550346175569604,
-  "shootout_home_win": 0.5134408602150538,
-  "en_offset": 0.14960835509138382
+  "3": {
+   "1": 0.22342144408159081,
+   "2": 0.21612810585432263,
+   "3": 0.20262304187021118,
+   "4": 0.13444031112614138,
+   "5": 0.08618875864141869
+  }
+ },
+ "en_goal_for_mult": 2.1099564935194315,
+ "en_goal_against_mult": 5.986867905147666,
+ "ot_goal_rate": 2.2550346175569604,
+ "shootout_home_win": 0.5134408602150538,
+ "en_offset": 0.14960835509138382,
+ "ot_edge": 1.0,
+ "shrink": {
+  "s_early": 0.8087546368457058,
+  "s_late": 1.151101401210454,
+  "home_rate": 0.5396825396825397
+ }
 }
