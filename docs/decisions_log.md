@@ -449,3 +449,10 @@ source and bet rules"); Ryne asked that these be set by data or research.**
   (95% range 0.97-1.91) pass, level z = -0.95 pass. Bootstrap (reported only): better than home rate in 100%,
   frozen in 93.5%. 2025-26 re-scored, seen: 0.6898. The sample is small, so this is weak evidence; the daily card
   uses this model (D43) and stays paper-only until the D44 go-live test.
+- D44 amendment, 2026-12-08, after the first card and before any closing-line value is read: (1) "US books" means
+  regulated US sportsbooks Ryne can legally use (Louisiana): draftkings, fanduel, betmgm, williamhill_us (Caesars),
+  betrivers, espnbet, fanatics, hardrockbet, ballybet; offshore books (lowvig, betonlineag, bovada, mybookieag,
+  betus) no longer set the best price. (2) Close snapshots move to about 4:57 p.m., 6:37 p.m. and 8:27 p.m. Central
+  so a snapshot lands before the 6:00, 7:00 and 9:00 p.m. starts; a close that is not later than the bet's own
+  snapshot gives no closing-line value (left blank and flagged), and the card logs whether each close came from
+  Pinnacle or the median fallback. (3) A hand re-run of the card never prices or re-logs games that have started.
