@@ -131,13 +131,13 @@ def test_ev_bar_by_price_band():
     assert list(P.plays(priced(0.545), fair(-110, -110), CONF).side) == ["home"]
 
 
-def test_max_three_plays_by_ev():
+def test_no_daily_cap_all_plays_by_ev():
     pr = pd.concat([priced(0.50 + 0.02 * i).assign(game_id=i, home=f"H{i}", away=f"A{i}") for i in range(5)])
     fb = pd.concat([fair(110, -200).assign(game=f"g{i}", home=f"H{i}", away=f"A{i}") for i in range(5)])
     conf = pd.DataFrame(dict(game_id=list(range(5)) * 2, team=[f"H{i}" for i in range(5)] + [f"A{i}" for i in range(5)],
                              confirmed=True))
     got = P.plays(pr, fb, conf)
-    assert list(got.game_id) == [4, 3, 2]
+    assert list(got.game_id) == sorted(got.game_id, reverse=True) and len(got) > 3  # D44 amendment 3: no cap
 
 
 def test_alt_goalie_rule():

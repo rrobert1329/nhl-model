@@ -108,8 +108,8 @@ The next morning's `card` run settles yesterday's plays and works out closing-li
 - The fair price is Pinnacle's price with the bookmaker's margin removed (median of all books if Pinnacle is missing). The bet price is the best one across regulated US books Ryne can legally use in Louisiana (DraftKings, FanDuel, BetMGM, Caesars, BetRivers, ESPN Bet, Fanatics, Hard Rock Bet, Bally Bet); offshore books never set the best price (D44 amendment).
 - The model's win chance is never mixed with the market. Odds are only for comparing.
 - A play needs expected value (EV) of at least 3% for favourites and lines from -110 to +110, and at least 5% for underdogs of +111 or longer. EV = model chance x decimal price - 1.
-- At most 3 plays a day, highest EV first. If a goalie is unconfirmed, the play must also clear its bar with that team's other goalie in net.
-- Stakes are logged two ways: flat 1 unit, and quarter Kelly (capped at 1% per bet, 3% per day).
+- Every game that clears its bar is a play (no daily limit, D44 amendment 3), listed highest EV first. If a goalie is unconfirmed, the play must also clear its bar with that team's other goalie in net.
+- While paper logging, every play is a flat 1-unit bet. Quarter Kelly is still logged in the bet log, only to compare later; real-money staking is a new decision when the go-live test is passed.
 - A hand re-run of the card never prices or re-logs a game that has started: its logged goalies and plays stay as they were.
 
 **How to read the card** (`cards/card_<date>.md` on Drive): the top lines list warnings. Then each game shows both goalies (confirmed or not), the model's chance, the fair price, the best price and the EV. "PLAY" rows are the bets. No PLAY rows is a normal result.

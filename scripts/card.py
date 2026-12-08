@@ -148,7 +148,7 @@ def card_md(day, games, starters, priced, fb, new, remaining, warns, yesterday_l
     for i, r in enumerate(new.itertuples(), 1):
         L.append(f"{i}. **{r.team} to win** ({r.away} @ {r.home}) at {_am(r.american)} ({r.book}). "
                  f"Model {_pct(r.p_model)}, market {_pct(r.p_fair)}, EV {100 * r.ev:+.1f}%. "
-                 f"Stake: 1 unit flat, or {100 * r.stake_kelly:.2f}% of bankroll (quarter Kelly).")
+                 "Stake: 1 unit (paper, flat).")
     return "\n".join(L + [""])
 
 

@@ -1,15 +1,14 @@
 """Which games are plays (D44), the bet log, and settling yesterday's plays.
 A play needs expected value = model chance x decimal price - 1 of at least 3% (favourites and -110..+110) or
 5% (+111 and longer); at most 3 a day, best EV first; an unconfirmed goalie's backup must also clear the bar.
-Stakes are logged flat (1 unit) and quarter Kelly capped at 1% per bet. Paper only.
+Every play is a flat 1-unit paper bet (D44 amendment 3); quarter Kelly is logged only for later comparison.
 """
 import numpy as np
 import pandas as pd
 
 from nhl.card.odds import fair_and_best
 
-MAX_PLAYS = 3
-KELLY_FRACTION, KELLY_CAP = 0.25, 0.01  # 3 plays x 1% = 3%, so D44's 3%-a-day cap can never bind
+KELLY_FRACTION, KELLY_CAP = 0.25, 0.01  # logged for comparison only; not used while paper (D44 amendment 3)
 LOG_COLS = ["date", "game_id", "game", "commence_utc", "home", "away", "side", "team", "american", "book", "decimal",
             "p_model", "p_fair", "ev", "bar", "stake_flat", "stake_kelly", "result", "units", "units_kelly",
             "p_fair_close", "clv", "taken_at", "close_source", "clv_note"]
@@ -27,7 +26,7 @@ def ev_bar(american: float) -> float:
 
 def plays(priced: pd.DataFrame, fair_best: pd.DataFrame, confirmed: pd.DataFrame) -> pd.DataFrame:
     """priced = price_slate output (with game_date, home, away); fair_best = odds.fair_and_best output;
-    confirmed = DataFrame(game_id, team, confirmed). Returns up to 3 plays in bet-log columns."""
+    confirmed = DataFrame(game_id, team, confirmed). Returns every qualifying play (no daily cap, D44 amendment 3), highest EV first, in bet-log columns."""
     conf = {(g, t): bool(c) for g, t, c in zip(confirmed.game_id, confirmed.team, confirmed.confirmed)}
     rows = []
     for r in priced.merge(fair_best, on=["home", "away"]).itertuples():
@@ -51,7 +50,7 @@ def plays(priced: pd.DataFrame, fair_best: pd.DataFrame, confirmed: pd.DataFrame
                              stake_kelly=min(KELLY_FRACTION * evs[0] / (dec - 1), KELLY_CAP), result="open",
                              taken_at=getattr(r, "taken_at", None)))
     out = pd.DataFrame(rows, columns=LOG_COLS)
-    return out.sort_values("ev", ascending=False, kind="stable").head(MAX_PLAYS).reset_index(drop=True)
+    return out.sort_values("ev", ascending=False, kind="stable").reset_index(drop=True)
 
 
 def append_day(log, new: pd.DataFrame, day, keep_ids=()) -> pd.DataFrame:

@@ -461,3 +461,9 @@ source and bet rules"); Ryne asked that these be set by data or research.**
   card" at 5:13 a.m. Central (data job, then card job, then a phone summary) and "NHL closing-line snapshots" at
   4:43, 6:43 and 8:43 p.m. Central. The card and close workflows keep only manual starts; the data job keeps its
   GitHub schedule as a harmless backup.
+- D44 amendment 3, 2026-12-08, Ryne, before any closing-line value exists: the 3-plays-a-day limit is removed.
+  Reason: its only source was a researcher's opinion; on paper it throws away data the go-live test needs (250
+  plays) and keeps the biggest disagreements with the market, which are the most likely model errors; daily money
+  risk is a staking question, not a play-count one. Every play that clears its bar is logged. While paper logging,
+  every play is a flat 1-unit bet (Ryne); quarter Kelly stays in the bet log for comparison only. Real-money
+  staking is decided again when the go-live test is passed.
