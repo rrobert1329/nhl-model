@@ -37,3 +37,26 @@ def normalize_column(s: pd.Series) -> pd.Series:
     if unknown:
         raise UnknownTeam(f"Unknown team code(s): {', '.join(map(repr, unknown))}")
     return s.map(to_nhl_code)
+
+
+# Full team names as The Odds API writes them -> NHL code.
+FULL_NAMES: dict[str, str] = {
+    "Anaheim Ducks": "ANA", "Boston Bruins": "BOS", "Buffalo Sabres": "BUF", "Carolina Hurricanes": "CAR",
+    "Columbus Blue Jackets": "CBJ", "Calgary Flames": "CGY", "Chicago Blackhawks": "CHI",
+    "Colorado Avalanche": "COL", "Dallas Stars": "DAL", "Detroit Red Wings": "DET", "Edmonton Oilers": "EDM",
+    "Florida Panthers": "FLA", "Los Angeles Kings": "LAK", "Minnesota Wild": "MIN",
+    "Montréal Canadiens": "MTL", "Montreal Canadiens": "MTL", "New Jersey Devils": "NJD",
+    "Nashville Predators": "NSH", "New York Islanders": "NYI", "New York Rangers": "NYR",
+    "Ottawa Senators": "OTT", "Philadelphia Flyers": "PHI", "Pittsburgh Penguins": "PIT",
+    "Seattle Kraken": "SEA", "San Jose Sharks": "SJS", "St. Louis Blues": "STL", "St Louis Blues": "STL",
+    "Tampa Bay Lightning": "TBL", "Toronto Maple Leafs": "TOR", "Utah Mammoth": "UTA",
+    "Utah Hockey Club": "UTA", "Vancouver Canucks": "VAN", "Vegas Golden Knights": "VGK",
+    "Winnipeg Jets": "WPG", "Washington Capitals": "WSH",
+}
+
+
+def full_name_to_code(name: str) -> str:
+    """Return the NHL code for a full team name, or raise UnknownTeam."""
+    if name in FULL_NAMES:
+        return FULL_NAMES[name]
+    raise UnknownTeam(f"Unknown team name: {name!r}")
