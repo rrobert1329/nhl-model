@@ -82,6 +82,8 @@ def test_piece_a_wiring(monkeypatch):
     assert a["kept"] and a["k"] == 0.5
     assert {c[2] for c in calls} == {2000} and {c[3] for c in calls} == {7}  # paired: same seed for every k
     assert {c[1] for c in calls} == {tuple(range(2015, 2023)), (2023, 2024)}
+    assert sorted(c[0] for c in calls if c[1] == (2023, 2024)) == [0.5, 1.0]  # check only for best k and k = 1
+    assert a["table"].check.isna().sum() == 3
 
 
 def test_piece_a_dropped_keeps_k_1(monkeypatch):
@@ -138,8 +140,9 @@ def test_nested_tuning_only_sees_earlier_seasons(monkeypatch, tmp_path):
     monkeypatch.setattr(rt, "optimise", spy_opt)
     monkeypatch.setattr(rt, "sim_frame", spy_frame)
     sim = {**SIM, "ot_edge": 0.5}
-    d, info = rt.nested_predictions(games, tg, gg, PARAMS, sim, 2000, 3, maxiter=5, nested_min=1, deadline=None,
-                                    folder=tmp_path)
+    d, info, valid = rt.nested_predictions(games, tg, gg, PARAMS, sim, 2000, 3, maxiter=5, nested_min=1,
+                                           deadline=None, folder=tmp_path)
+    assert valid
     assert [o[0] for o in opt_seen] == [2017, 2018, 2019, 2020, 2021]
     assert all(o[0] == o[1] == o[2] == o[3] for o in opt_seen)        # every table handed in stops at S-1
     assert all(o[4] is PARAMS for o in opt_seen)                       # warm start = kept values
@@ -223,3 +226,79 @@ def test_sim_frame_real_code_path():
     d = rt.sim_frame(games, tg, gg, PARAMS, SIM, [2015], n_sims=50, seed=1)
     assert len(d) == (games.season == 2015).sum() and d.p_home_win.between(0, 1).all()
     assert {"game_date", "home_win"} <= set(d.columns)
+
+
+# ---------- nested validity and save-as-you-go ----------
+
+def test_nested_invalid_when_a_search_stops_early(monkeypatch, tmp_path):
+    games, tg, gg = fake_tables()
+    tried = {2018: 50, 2019: 50, 2020: 19, 2021: 50, 2022: 50}
+    monkeypatch.setattr(rt, "optimise", lambda g, t, q, s, last=None, **k: (s, [{}] * tried[last + 1], True))
+    monkeypatch.setattr(rt, "sim_frame", const_frame(0.55))
+    _, _, valid = rt.nested_predictions(games, tg, gg, PARAMS, SIM, 10, 1, 5, 1, None, tmp_path)
+    assert not valid
+    tried[2020] = 20
+    assert rt.nested_predictions(games, tg, gg, PARAMS, SIM, 10, 1, 5, 1, None, tmp_path)[2]
+    # finished by itself with few settings tried: fine
+    monkeypatch.setattr(rt, "optimise", lambda g, t, q, s, last=None, **k: (s, [{}] * 3, False))
+    assert rt.nested_predictions(games, tg, gg, PARAMS, SIM, 10, 1, 5, 1, None, tmp_path)[2]
+
+
+def test_nested_invalid_when_time_gone_at_start(monkeypatch, tmp_path):
+    games, tg, gg = fake_tables()
+    monkeypatch.setattr(rt, "optimise", lambda g, t, q, s, **k: (s, [{}] * 50, False))
+    monkeypatch.setattr(rt, "sim_frame", const_frame(0.55))
+    now = rt.time.time()
+    assert not rt.nested_predictions(games, tg, gg, PARAMS, SIM, 10, 1, 5, 1, now - 1, tmp_path)[2]
+    # enough time for the searches but not for the simulations still to come (7 seasons x 100 s x 1.5)
+    assert not rt.nested_predictions(games, tg, gg, PARAMS, SIM, 10, 1, 5, 1, now + 600, tmp_path,
+                                     secs_per_season=100)[2]
+
+
+def informative(games, tg, gg, params, sim, seasons, n_sims, seed):
+    """Fake predictions that shrink would change a lot (so a valid piece (c) is kept)."""
+    g = games[games.season.isin(seasons)]
+    return g[["game_id", "season", "game_date", "home_win"]].assign(p_home_win=np.where(g.home_win, 0.7, 0.3))
+
+
+def test_incomplete_nested_drops_shrink(monkeypatch, tmp_path):
+    games, tg, gg = fake_tables()
+    monkeypatch.setattr(rt, "load_inputs", lambda: (games, tg, gg))
+    monkeypatch.setattr(rt, "score", lambda *a: 0.69)
+    monkeypatch.setattr(rt, "sim_frame", informative)
+    monkeypatch.setattr(rt, "optimise", lambda g, t, q, s, *a, **k: (s, [{}] * 50, False))
+    assert rt.run(str(tmp_path / "ok")) == 0
+    assert "shrink" in json.loads((tmp_path / "ok" / "sim_proposed.json").read_text())   # valid: kept
+    monkeypatch.setattr(rt, "optimise", lambda g, t, q, s, *a, **k: (s, [{}] * 5, True))
+    assert rt.run(str(tmp_path / "bad")) == 0
+    assert "shrink" not in json.loads((tmp_path / "bad" / "sim_proposed.json").read_text())
+    text = (tmp_path / "bad" / "report.md").read_text()
+    head = text.split("## Piece (a)")[0]
+    assert "**WARNING: the nested run is incomplete" in head
+    assert "NOT VALID (nested run incomplete)" in text and "Unfinished" not in text
+
+
+def test_results_saved_after_each_step(monkeypatch, tmp_path):
+    games, tg, gg = fake_tables()
+    monkeypatch.setattr(rt, "load_inputs", lambda: (games, tg, gg))
+    monkeypatch.setattr(rt, "score", lambda g, t, q, p, a, b: 0.69 - 0.002 * (p.carryover < 0.9))
+    monkeypatch.setattr(rt, "optimise", lambda g, t, q, s, *a, **k: (replace(s, carryover=0.6), [], False))
+    monkeypatch.setattr(rt, "sim_frame", const_frame(0.55))
+
+    def killed(*a, **k):  # the job hits its time limit during the nested runs
+        raise KeyboardInterrupt
+    monkeypatch.setattr(rt, "nested_predictions", killed)
+    with pytest.raises(KeyboardInterrupt):
+        rt.run(str(tmp_path / "out"))
+    out = tmp_path / "out"
+    assert (out / "piece_a.csv").exists() and json.loads((out / "piece_b.json").read_text())["kept"]
+    assert json.loads((out / "ratings_proposed.json").read_text())["carryover"] == 0.6  # (b) decided -> in proposal
+    assert json.loads((out / "sim_proposed.json").read_text())["ot_edge"] == 1.0
+    text = (out / "report.md").read_text()
+    assert "## Piece (b)" in text and "Unfinished" in text and "## Piece (c)" not in text
+    # an ordinary error keeps the saved sections and says FAILED at the top
+    monkeypatch.setattr(rt, "nested_predictions", lambda *a, **k: 1 / 0)
+    assert rt.run(str(tmp_path / "out2")) == 1
+    text = (tmp_path / "out2" / "report.md").read_text()
+    assert text.splitlines()[2].startswith("FAILED") and "## Piece (b)" in text
+    assert (tmp_path / "out2" / "nested_predictions.parquet").exists() is False
