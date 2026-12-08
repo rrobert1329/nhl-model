@@ -2,8 +2,6 @@
 # Run it by hand with the same date to re-price after a goalie change (the bet log does not double-count).
 name: card
 on:
-  schedule:
-    - cron: "7 12 * * *"
   workflow_dispatch:
     inputs:
       date:

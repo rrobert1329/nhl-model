@@ -456,3 +456,8 @@ source and bet rules"); Ryne asked that these be set by data or research.**
   so a snapshot lands before the 6:00, 7:00 and 9:00 p.m. starts; a close that is not later than the bet's own
   snapshot gives no closing-line value (left blank and flagged), and the card logs whether each close came from
   Pinnacle or the median fallback. (3) A hand re-run of the card never prices or re-logs games that have started.
+- D44 amendment 2, 2026-12-08: GitHub's own schedule fires hours late in this repo (the 4:27 a.m. data job has run
+  between 12:47 and 5:54 p.m.), so the card and close jobs are started by Claude scheduled tasks instead: "NHL morning
+  card" at 5:13 a.m. Central (data job, then card job, then a phone summary) and "NHL closing-line snapshots" at
+  4:43, 6:43 and 8:43 p.m. Central. The card and close workflows keep only manual starts; the data job keeps its
+  GitHub schedule as a harmless backup.

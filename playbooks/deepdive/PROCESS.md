@@ -21,7 +21,7 @@ measured mainly by closing-line value (CLV) and by whether lines move toward the
 Times are Claude's call, not yet confirmed by Ryne (D14).
 
 1. ~4:30 AM - GitHub Action pulls last night's results and MoneyPuck updates, runs the data checks, refits team ratings.
-2. ~6:07 AM - (see Daily card below) pull probable goalies; pull a morning odds snapshot.
+2. ~5:15 AM - (see Daily card below) pull probable goalies; pull a morning odds snapshot.
 3. ~6:00 AM - the model prices every game; the card is written with plays where model and book differ enough.
 4. Ryne bets early morning.
 5. 6 PM - the existing closing-line snapshot (keep the Apps Script or move it into the repo; builder's choice).
@@ -96,8 +96,10 @@ Add cases as they appear.
 | Time | Job | What it does |
 |---|---|---|
 | 4:27 a.m. | `daily-data` | downloads and checks the NHL data (see CHECKS.md). A BLOCK here means no card. |
-| 6:07 a.m. | `card` | reads the projected goalies, prices every game that has not started, writes the card. |
-| 4:57 p.m., 6:37 p.m. and 8:27 p.m. | `close` | saves an odds snapshot (one lands before the 6:00, 7:00 and 9:00 p.m. starts). A game's closing line is the last snapshot before it starts. |
+| about 5:15 a.m., right after the data job | `card` | reads the projected goalies, prices every game that has not started, writes the card. |
+| 4:43 p.m., 6:43 p.m. and 8:43 p.m. | `close` | saves an odds snapshot (one lands before the 6:00, 7:00 and 9:00 p.m. starts). A game's closing line is the last snapshot before it starts. |
+
+These jobs are started by two Claude scheduled tasks, "NHL morning card" (5:13 a.m.: data job, then card job, then a phone summary) and "NHL closing-line snapshots", because GitHub's own schedule runs hours late (D44 amendment 2).
 
 The next morning's `card` run settles yesterday's plays and works out closing-line value (CLV: did the price move our way after we bet). If the close is not later than the bet's own snapshot, CLV is left blank with a note, and averages skip it. Each settled play records whether its close came from Pinnacle or the median of books.
 

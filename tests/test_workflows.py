@@ -43,8 +43,9 @@ def test_study_workflow_parses():
 
 def test_card_workflows():
     card, close = load("card.yml"), load("close.yml")
-    assert card["on"]["schedule"][0]["cron"] == "7 12 * * *" and "date" in card["on"]["workflow_dispatch"]["inputs"]
-    assert [s["cron"] for s in close["on"]["schedule"]] == ["57 22 * * *", "37 0 * * *", "27 2 * * *"]
+    # started by Claude scheduled tasks (D44 amendment 2): manual starts only, no GitHub schedule
+    assert "schedule" not in card["on"] and "date" in card["on"]["workflow_dispatch"]["inputs"]
+    assert "schedule" not in close["on"] and "workflow_dispatch" in close["on"]
     for wf, job, mode in ((card, "card", "card"), (close, "close", "close")):
         assert wf["concurrency"] == {"group": "card", "cancel-in-progress": False}
         steps = wf["jobs"][job]["steps"]

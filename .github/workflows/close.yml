@@ -2,10 +2,6 @@
 # lands before the 6:00, 7:00 and 9:00 p.m. starts (an hour later on the clock in summer; GitHub runs in UTC).
 name: close
 on:
-  schedule:
-    - cron: "57 22 * * *"
-    - cron: "37 0 * * *"
-    - cron: "27 2 * * *"
   workflow_dispatch:
 concurrency: {group: card, cancel-in-progress: false}
 jobs:

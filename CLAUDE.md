@@ -47,8 +47,8 @@ Actions; same values as `cbb-model`'s, except the folder id): `RCLONE_CONFIG_GDR
 `RCLONE_CONFIG_GDRIVE_SCOPE`, `RCLONE_CONFIG_GDRIVE_TOKEN`, `RCLONE_CONFIG_GDRIVE_CLIENT_ID`,
 `RCLONE_CONFIG_GDRIVE_CLIENT_SECRET`, and `RCLONE_CONFIG_GDRIVE_ROOT_FOLDER_ID` (the id of the new `NHL_Data` folder).
 
-- **card**: every morning at 6:07 a.m. Central (12:07 UTC; an hour later on the clock in summer): runs `python -m scripts.card morning`, pushes the card and logs to Drive. Run by hand with a `date` to re-price after a goalie change.
-- **close**: 4:57 p.m., 6:37 p.m. and 8:27 p.m. Central (22:57, 00:37 and 02:27 UTC): pulls only the odds log, runs `python -m scripts.card close`, saving an odds snapshot.
+- **card**: started each morning by the Claude scheduled task "NHL morning card" (5:13 a.m. Central, right after it starts daily-data; GitHub's own schedule runs hours late, D44): runs `python -m scripts.card morning`, pushes the card and logs to Drive. Run by hand with a `date` to re-price after a goalie change.
+- **close**: started by the Claude scheduled task "NHL closing-line snapshots" at 4:43, 6:43 and 8:43 p.m. Central: pulls only the odds log, runs `python -m scripts.card close`, saving an odds snapshot.
 
 Both use `ODDS_API_KEY` (repo secret) and share one concurrency group so they never write the logs together.
 
