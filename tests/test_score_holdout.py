@@ -222,3 +222,52 @@ def test_official_run_refuses_a_second_time(tmp_path, monkeypatch):
     assert sh.run(str(tmp_path / "out"), sims=50) == 1
     text = (tmp_path / "out" / "report.md").read_text()
     assert "FAILED" in text and "already ran" in text and "2026-27" in text
+
+
+def retune_setup(tmp_path, monkeypatch, sim_extra=None):
+    games, tg, gg = setup(tmp_path, monkeypatch, seasons=(2014, 2015, 2022, 2023, 2024, 2025, 2026), locked=False)
+    monkeypatch.setattr(hr, "load_sim", lambda: {**SIM, **(sim_extra or {})})
+    (tmp_path / "work" / "holdout_predictions.parquet").write_text("official")
+    return games
+
+
+def test_retune_runs_with_official_file_and_leaves_it_alone(tmp_path, monkeypatch):
+    retune_setup(tmp_path, monkeypatch)
+    assert sh.run(str(tmp_path / "out"), sims=50, retune=True) == 0
+    text = (tmp_path / "out" / "report.md").read_text()
+    assert ("RETUNE: PASS" in text or "RETUNE: FAIL (" in text) and "small" in text and "seen" in text
+    assert "known biased" in text and "2026-27" in text
+    assert (tmp_path / "work" / "holdout_predictions.parquet").read_text() == "official"
+    for f in (tmp_path / "out" / "retune_predictions.parquet", tmp_path / "work" / "retune_predictions.parquet"):
+        assert set(pd.read_parquet(f).season) == {2025, 2026}
+    assert not (tmp_path / "out" / "holdout_predictions.parquet").exists()
+
+
+def test_plain_mode_still_refuses_and_retune_needs_official_first(tmp_path, monkeypatch):
+    retune_setup(tmp_path, monkeypatch)
+    assert sh.run(str(tmp_path / "out"), sims=50) == 1
+    assert "already ran" in (tmp_path / "out" / "report.md").read_text()
+    (tmp_path / "work" / "holdout_predictions.parquet").unlink()
+    assert sh.run(str(tmp_path / "out"), sims=50, retune=True) == 1
+    assert "has not run yet" in (tmp_path / "out" / "report.md").read_text()
+
+
+def test_retune_shrink_applied_once_with_s_by_month(tmp_path, monkeypatch):
+    retune_setup(tmp_path, monkeypatch, {"shrink": {"s_early": 0.5, "s_late": 0.9, "home_rate": 0.55}})
+    calls = []
+    real = sh.shrink
+    monkeypatch.setattr(sh, "shrink", lambda p, s, h: calls.append((np.array(p), np.array(s))) or real(p, s, h))
+    assert sh.run(str(tmp_path / "out"), sims=50, retune=True) == 0
+    assert len(calls) == 2   # once for the model, once for the frozen baseline
+    out = pd.read_parquet(tmp_path / "work" / "retune_predictions.parquet")
+    month = pd.to_datetime(out.game_date).dt.month
+    p, s = calls[0]
+    assert np.allclose(s, np.where(month.isin([10, 11]), 0.5, 0.9))
+    assert np.allclose(out.p_home_win, real(out.p_home_win_raw, s, 0.55))
+
+
+def test_retune_verdict_rules():
+    assert sh.retune_verdict(True, True) == "RETUNE: PASS"
+    assert sh.retune_verdict(False, True) == "RETUNE: FAIL (log loss)"
+    assert sh.retune_verdict(True, False) == "RETUNE: FAIL (calibration)"
+    assert sh.retune_verdict(False, False) == "RETUNE: FAIL (log loss and calibration)"

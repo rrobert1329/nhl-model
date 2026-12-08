@@ -2,7 +2,8 @@
 two baselines (home rate, frozen ratings) and checks calibration, then writes report.md with PASS or FAIL.
 --dry-run proves the code on 2023-24/2024-25 only and never loads 2025+. --inputs-only loads the real 2025+ inputs
 and checks they are complete, without reading any outcome.
-Usage: python -m scripts.studies.score_holdout --out <folder> [--sims 10000] [--seed 20261207] [--dry-run|--inputs-only]
+--retune (D42/D43) grades the one retuned model on 2026-27 games to date; allowed after the official run.
+Usage: python -m scripts.studies.score_holdout --out <folder> [--sims 10000] [--seed 20261207] [--dry-run|--inputs-only|--retune]
 """
 import argparse
 import sys
@@ -12,6 +13,7 @@ import numpy as np
 import pandas as pd
 
 from nhl import settings
+from nhl.engine.calibrate import shrink
 from nhl.engine.games import build_games, starters_from_shots
 from nhl.engine.ratings import LOCKED_FROM, RatingParams, _norm_id
 from nhl.engine.simulate import MAX_GOALS
@@ -267,26 +269,114 @@ def _score(sims, seed, dry_run):
     return build_report(d, base, dry_run, sims, (games.season == INFO).any(), data), holdout
 
 
-def run(out: str, sims: int = 10_000, seed: int = 20261207, dry_run: bool = False, inputs_only: bool = False) -> int:
+def shrink_probs(p, game_date, sim) -> np.ndarray:
+    """D43 piece (c): one shrink toward the home rate, s_early for Oct-Nov games, s_late otherwise.
+    No-op if sim.json has no 'shrink' entry."""
+    p = np.asarray(p, float)
+    sh_ = sim.get("shrink")
+    if not sh_:
+        return p
+    early = pd.to_datetime(pd.Series(list(game_date))).dt.month.isin([10, 11]).to_numpy()
+    return shrink(p, np.where(early, sh_["s_early"], sh_["s_late"]), sh_["home_rate"])
+
+
+def retune_verdict(ll_ok: bool, cal_ok: bool) -> str:
+    failed = [n for n, ok in (("log loss", ll_ok), ("calibration", cal_ok)) if not ok]
+    return "RETUNE: PASS" if not failed else f"RETUNE: FAIL ({' and '.join(failed)})"
+
+
+def build_retune_report(d, base, sims, data_lines=()) -> str:
+    rows = rule1_rows(d)
+    r = rows[rows.season == INFO].iloc[0]
+    new = d[d.season == INFO]
+    cal = calibration_checks(new.p_model, new.y)
+    ll_ok = bool(r.ll_model < r.ll_home and r.ll_model < r.ll_frozen)
+    bins = bins_table(new.p_model, new.y)
+    L = ["# Phase 3 retune grade: 2026-27 to date", "", f"**{retune_verdict(ll_ok, cal['passed'])}**", "",
+         "The one retune allowed by D42, as planned in D43. It is judged on 2026-27 games played so far, with "
+         "two tests: log loss lower than both baselines, and both calibration checks passed. The 2026-27 sample is "
+         "small (Ryne accepted this), so a result either way is weak evidence. The bootstrap is shown but does not "
+         "decide.", "", f"Each game was simulated {sims:,} times. Model version: {hr.model_version()}.", "",
+         *data_lines, "## What the numbers mean",
+         "- **Log loss**: how good the win chances are; lower is better (0.693 = a coin flip).",
+         f"- **Home rate** baseline: every game gets {base:.1%}. **Frozen** baseline: same model, ratings never "
+         "update during the season. Both use today's settings, including the overtime edge and the shrink.",
+         "- **Share better** (bootstrap): how often the model still wins when the games are re-drawn 10,000 "
+         "times. Reported only.", "",
+         "## Log loss", "", "| Season | Status | Games | Model | Home rate | Frozen | Share better vs home rate | "
+         "Share better vs frozen |", "|---|---|---|---|---|---|---|---|"]
+    for x in rows.itertuples():
+        st = "graded (small sample)" if x.season == INFO else "seen"
+        L.append(f"| {settings.season_label(x.season)} | {st} | {x.games:,} | {x.ll_model:.4f} | {x.ll_home:.4f} | "
+                 f"{x.ll_frozen:.4f} | {x.share_home:.1%} | {x.share_frozen:.1%} |")
+    L += ["", f"Log loss test (2026-27): **{_ok(ll_ok)}**.", "",
+          f"## Calibration on 2026-27 alone ({len(new):,} games)", "",
+          f"- Slope: {cal['slope']:.3f} (95% range {cal['slope_low']:.3f} to {cal['slope_high']:.3f}): "
+          f"**{_ok(cal['slope_ok'])}**.",
+          f"- Level: z = {cal['level_z']:.2f}: **{_ok(cal['level_ok'])}**.",
+          f"- Calibration test: **{_ok(cal['passed'])}**.", "", "### 5-point bins (shown, not judged)", "",
+          "| Predicted | Games | Average predicted | Actual home-win share | Gap | Luck band | Inside luck band? |",
+          "|---|---|---|---|---|---|---|",
+          *[f"| {b.low:.2f} - {b.high:.2f} | {b.games:,} | {b.avg_predicted:.3f} | {b.actual:.3f} | {b.gap:+.3f} | "
+            f"±{b.luck_band:.3f} | {'yes' if abs(b.gap) <= b.luck_band else 'no'} |" for b in bins.itertuples()]]
+    L += ["", f"## Not graded, known biased (D41): {settings.season_label(INFO)}", "",
+          "These come from the same simulation but are known to be off (D41), so they are shown, not judged.", "",
+          *not_graded(new), ""]
+    return "\n".join(L)
+
+
+def _score_retune(sims, seed):
+    """Retuned model (current repo params, shrink if in sim.json) vs baselines on 2025-26 and 2026-27."""
+    games, tg, gg, _ = load_holdout_inputs()
+    problems = guard_problems(games)
+    if problems:
+        raise ValueError("inputs incomplete: " + "; ".join(problems))
+    if not (games.season == INFO).any():
+        raise ValueError("no 2026-27 games to grade the retune on")
+    params, sim = RatingParams.load(), hr.load_sim()
+    seasons = [GRADED, INFO]
+    new = hr.predict(games, tg, gg, params, sim, sims, seed, seasons=seasons, unlock=True)
+    frozen = pd.concat([frozen_predictions(games, tg, gg, params, sim, s, sims, seed + 100 * (s - 2000))
+                        for s in seasons]).rename(columns={"p_home_win": "p_frozen"})
+    dates = games.set_index("game_id").game_date
+    new["p_home_win_raw"] = new.p_home_win
+    new["p_home_win"] = shrink_probs(new.p_home_win, new.game_id.map(dates), sim)
+    frozen["p_frozen"] = shrink_probs(frozen.p_frozen, frozen.game_id.map(dates), sim)
+    base = home_rate(games)
+    d = new.merge(games[["game_id", "home_goals", "away_goals", "home_win", "went_ot"]], on="game_id") \
+        .merge(frozen, on="game_id")
+    if len(d) != len(new):
+        raise ValueError(f"{len(new) - len(d)} predicted games lost when joining results and the frozen baseline")
+    d["p_model"], d["p_home"], d["y"] = d.p_home_win, base, d.home_win.astype(bool)
+    data = ["## Data", *[f"- {settings.season_label(x)}: {(games.season == x).sum():,} games; missing starter in "
+                         f"{missing_starter_share(games, x):.1%} of them." for x in seasons], ""]
+    return build_retune_report(d, base, sims, data), new.merge(frozen, on="game_id").assign(p_home_rate=base)
+
+
+def run(out: str, sims: int = 10_000, seed: int = 20261207, dry_run: bool = False, inputs_only: bool = False,
+        retune: bool = False) -> int:
     folder = results_dir(out)
     try:
         once = settings.WORK_DIR / "holdout_predictions.parquet"
-        if not (dry_run or inputs_only) and once.exists():
+        if not (dry_run or inputs_only or retune) and once.exists():
             raise RuntimeError("the official 2025-26 scoring already ran (D42 allows one); "
                                "a retune is judged on 2026-27")
         if inputs_only:
             text, ok = inputs_report(load_holdout_inputs()[0])
             (folder / "report.md").write_text(text)
             return 0 if ok else 1
-        report, holdout = _score(sims, seed, dry_run)
+        if retune and not once.exists():
+            raise RuntimeError("the official 2025-26 scoring has not run yet; --retune comes after it")
+        report, holdout = _score_retune(sims, seed) if retune else _score(sims, seed, dry_run)
     except Exception as e:  # missing inputs or any error: say so in the report, exit 1
         traceback.print_exc()
         (folder / "report.md").write_text(f"# Phase 3 scoring\n\nFAILED: {type(e).__name__}: {e}\n")
         return 1
     if holdout is not None:
-        holdout.to_parquet(folder / "holdout_predictions.parquet", index=False)
+        name = "retune_predictions.parquet" if retune else "holdout_predictions.parquet"
+        holdout.to_parquet(folder / name, index=False)
         settings.WORK_DIR.mkdir(parents=True, exist_ok=True)
-        holdout.to_parquet(settings.WORK_DIR / "holdout_predictions.parquet", index=False)
+        holdout.to_parquet(settings.WORK_DIR / name, index=False)
     (folder / "report.md").write_text(report)
     return 0
 
@@ -298,7 +388,8 @@ if __name__ == "__main__":
     p.add_argument("--seed", type=int, default=20261207)
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--inputs-only", action="store_true", help="official loader + completeness check, no outcomes")
+    p.add_argument("--retune", action="store_true", help="grade the retuned model on 2026-27 (D42/D43)")
     a = p.parse_args()
-    if a.dry_run and a.inputs_only:
-        p.error("--dry-run and --inputs-only cannot be combined")
-    sys.exit(run(a.out, a.sims, a.seed, a.dry_run, a.inputs_only))
+    if a.dry_run + a.inputs_only + a.retune > 1:
+        p.error("--dry-run, --inputs-only and --retune cannot be combined")
+    sys.exit(run(a.out, a.sims, a.seed, a.dry_run, a.inputs_only, a.retune))
