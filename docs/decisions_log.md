@@ -525,3 +525,6 @@ source and bet rules"); Ryne asked that these be set by data or research.**
   models alike. **Card switch rule:** Layer 1 kept AND graded log loss not worse than today's model by more than 0.0005.
   Layer 2 is never switched into the card (no live lineup feed); its result is reported either way. If nothing is
   kept, the card stays as it is and the report says so. Nothing is re-fitted after the grade.
+- D47 amendment, 2026-12-18, before any backtest was run: the rule did not say what Layer 2 uses if Layer 1 is not kept.
+  Then Layer 2 runs with lambda = 0 and K = 900 (the middle value). If Layer 1 is kept, Layer 2 uses Layer 1's winning K and lambda.
+  Seasons whose box scores are missing for a game get lineup difference 0 for that game and the count is reported.
