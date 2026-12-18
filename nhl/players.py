@@ -104,3 +104,23 @@ def lineup_c(lineups: pd.DataFrame, games: pd.DataFrame, ratings: dict, mode: st
             today = by_game[gid] if mode == "actual" else by_game[prev[-1]]
             out.append((gid, team, _value(today, table) - _value(usual, table)))
     return pd.DataFrame(out, columns=["game_id", "team", "c"])
+
+
+def absence_c(lineups: pd.DataFrame, games: pd.DataFrame, mode: str) -> pd.DataFrame:
+    """D48, no ratings: minus the share of a team's usual top-10 skaters (most ice time over its previous 10 games)
+    who are not in tonight's lineup ('actual') or in the previous game's ('projected'). 0 until 8 past games exist."""
+    if mode not in ("actual", "projected"):
+        raise ValueError(mode)
+    out = []
+    for team, tl in lineups.sort_values(["date", "game_id"]).groupby("team"):
+        by_game = {gid: g.groupby("pid").toi_s.sum() for gid, g in tl.groupby("game_id", sort=False)}
+        order = list(by_game)
+        for i, gid in enumerate(order):
+            prev = order[max(0, i - USUAL_GAMES):i]
+            if len(prev) < 8:
+                out.append((gid, team, 0.0))
+                continue
+            top = pd.concat([by_game[j] for j in prev]).groupby(level=0).sum().nlargest(10)
+            here = set((by_game[gid] if mode == "actual" else by_game[prev[-1]]).index)
+            out.append((gid, team, -float(top[~top.index.isin(here)].sum() / top.sum())))
+    return pd.DataFrame(out, columns=["game_id", "team", "c"])

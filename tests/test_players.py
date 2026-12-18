@@ -118,3 +118,14 @@ def test_first_game_of_each_team_season_is_found():
                     lineup("TOR", 3, date(2022, 10, 1), [1])])
     games = pd.DataFrame({"game_id": [1, 2, 3], "season": [2021, 2021, 2022]})
     assert firsts_of(lu, games) == {("TOR", 2021): 1, ("TOR", 2022): 3}
+
+
+def test_absence_load_counts_missing_share_of_the_usual_top_ten():
+    from nhl.players import absence_c
+    usual = [lineup("TOR", g, date(2021, 10, g), list(range(1, 11))) for g in range(1, 11)]
+    today = lineup("TOR", 11, date(2021, 10, 11), [1, 2, 3, 4, 5, 6, 7, 8, 9, 50])      # skater 10 is out, 50 replaces him
+    meta = pd.DataFrame({"game_id": range(1, 12), "season": 2021})
+    a = absence_c(pd.concat(usual + [today]), meta, "actual").set_index(["game_id", "team"]).c
+    p = absence_c(pd.concat(usual + [today]), meta, "projected").set_index(["game_id", "team"]).c
+    assert a[(11, "TOR")] == pytest.approx(-0.1) and a[(10, "TOR")] == pytest.approx(0.0) and a[(1, "TOR")] == 0.0
+    assert p[(11, "TOR")] == pytest.approx(0.0)           # last game still had everyone
