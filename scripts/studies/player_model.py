@@ -123,7 +123,7 @@ def phase_a(games, tg, gg, lineups, by_season, base, lines):
     for mode in ("actual", "projected"):
         t = g2[g2["mode"] == mode]
         b0, cand2 = t[t.beta == 0].iloc[0], t[t.beta > 0].sort_values("tuning").iloc[0]
-        kept2[mode] = keep_adjustment(cand2.tuning, b0.tuning, cand2.check, b0.check)
+        kept2[mode] = bool(keep_adjustment(cand2.tuning, b0.tuning, cand2.check, b0.check))
         best2[mode] = float(cand2.beta) if kept2[mode] else 0.0
         lines += [f"### {mode} lineups", "", table(t.set_index("beta")[["tuning", "check"]]), "",
                   f"- Best beta {cand2.beta}: tuning gain {b0.tuning - cand2.tuning:+.5f}, check change {cand2.check - b0.check:+.5f}: "
@@ -146,7 +146,7 @@ def phase_b(chosen, base, lines, lineups, starters, by_season, rate_unused):
     gg = gg[gg.game_date.astype(str) <= RESULTS_END]
     results = pd.read_parquet(settings.RAW_DIR / "results_history.parquet")
     games = build_games(tg, gg, results, starters, last_season=2026)
-    games = games[games.game_date.astype(str) <= RESULTS_END].reset_index(drop=True)
+    games = games[(games.game_date.astype(str) <= RESULTS_END) & (games.season >= TUNE_FIRST)].reset_index(drop=True)
     sim = load_sim()
     rate = {s: player_ratings(by_season, s, chosen["K"]) for s in range(2015, 2027)}
     roster = roster_prior(lineups, rate, firsts_of(lineups, games))
@@ -182,6 +182,7 @@ def run(out: str) -> int:
     results = pd.read_parquet(settings.RAW_DIR / "results_history.parquet")
     tg_a, gg_a = restrict_seasons(tg, gg)                     # D21: nothing from 2025 on is loaded for tuning
     games = build_games(tg_a, gg_a, results, starters)
+    games = games[games.season >= TUNE_FIRST].reset_index(drop=True)   # 2008-2014 are warm-up only
     base = RatingParams.load()
     chosen, rate = phase_a(games, tg_a, gg_a, lineups[lineups.game_id.isin(games.game_id)], by_season, base, lines)
     del games, tg_a, gg_a

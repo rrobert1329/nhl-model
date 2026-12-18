@@ -528,3 +528,22 @@ source and bet rules"); Ryne asked that these be set by data or research.**
 - D47 amendment, 2026-12-18, before any backtest was run: the rule did not say what Layer 2 uses if Layer 1 is not kept.
   Then Layer 2 runs with lambda = 0 and K = 900 (the middle value). If Layer 1 is kept, Layer 2 uses Layer 1's winning K and lambda.
   Seasons whose box scores are missing for a game get lineup difference 0 for that game and the count is reported.
+- **D47 result, 2026-12-18** (study `scripts/studies/player_model.py`, 6 minutes, all 14,062 box scores 2015-2026 and MoneyPuck
+  skater files 2008-2026). Today's model reproduced the D43 tuning number (0.66541 vs 0.66539). **Layer 1 (roster-based
+  season start): DROPPED**: best was K 300, lambda 0.25, tuning 0.66551 vs 0.66541 (worse by 0.0001); more roster weight
+  only hurt (lambda 1: 0.6671 to 0.6687). **Layer 2 (lineup value from player ratings): DROPPED** both ways: actual lineups
+  worse at every beta (0.66583 to 0.66779); projected lineups best beta 1: tuning +0.00011 (bar 0.0005), check +0.00061.
+  Grade (1,793 games, D43 shrink on): today's 0.68020, layer 1 identical (off), projected lineups 0.67964, actual 0.68123.
+  **Card switch: NO, the card stays as it is.** Why the actual-lineup version fails (found by a sanity check after the
+  run, not tuned on): player value treats a replacement as league average, so a missing below-average depth skater looks
+  like an improvement (correlation of lineup difference with home goal margin -0.058, wrong sign), while a rating-free
+  share of a team's usual top-10 ice time that is missing has the right sign (-0.061; home depleted 0.06 goal margin,
+  away depleted 0.46, neither 0.25).
+- **D48. 2026-12-18 - Follow-up, EXPLORATORY, not part of D47 (written before this variant was run).** Disclosure: the
+  direction of the rating-free absence measure over all of 2015-2024 was seen in the sanity check above; the size of any
+  gain in log loss was not. Variant: `c = -load`, load = share (weighted by ice time) of the team's usual top-10 skaters
+  (previous 10 games, as in D46) who are not in the lineup, tonight's (actual) or last game's (projected). Layer 1 off.
+  beta in {0.1, 0.2, 0.4, 0.8} (smaller than D47's because load is already 0 to 0.2; D46 put 0.10 of load at about 1.5
+  points of win chance). Same keep rule (tuning gain >= 0.0005 and check not worse by more than 0.0005, each vs beta 0),
+  tuning 2015-2022, check 2023-2024, then the same grade on 2025-26 and 2026-27 to date with the D43 shrink on both.
+  Whatever the result, it does not change the card (no live lineup feed); a kept result only says a lineup feed is worth building.
