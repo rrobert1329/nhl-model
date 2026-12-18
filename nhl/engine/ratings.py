@@ -61,6 +61,8 @@ class RatingParams:
     travel_per_1000mi: float
     tz_jump: float
     use: frozenset
+    roster_lambda: float = 0.0   # D47 layer 1: share of the season-start rating that comes from the roster (0 = off)
+    lineup_beta: float = 0.0     # D47 layer 2: weight on tonight's lineup versus the usual one (0 = off)
 
     def __post_init__(self):
         object.__setattr__(self, "use", frozenset(self.use))
@@ -107,11 +109,13 @@ def _adjustment(games: pd.DataFrame, side: str, p: RatingParams) -> np.ndarray:
         c += p.travel_per_1000mi * games[f"{side}_travel_miles"].astype(float).fillna(0.0).to_numpy() / 1000
     if "tz" in p.use:
         c += p.tz_jump * flag(f"{side}_tz_jump")
+    if p.lineup_beta:
+        c += p.lineup_beta * games[f"{side}_lineup_c"].astype(float).fillna(0.0).to_numpy()
     return c
 
 
 def expected_goals(games: pd.DataFrame, team_games: pd.DataFrame, goalie_games: pd.DataFrame,
-                   params: RatingParams, unlock_locked: bool = False) -> pd.DataFrame:
+                   params: RatingParams, unlock_locked: bool = False, roster: dict | None = None) -> pd.DataFrame:
     """Return `games` with `home_xg`, `away_xg` added: each side's expected goals per 60 minutes, built only from
     team and goalie games on dates strictly before the game's date. NaN only before any game has been played."""
     if not unlock_locked and (games.season >= LOCKED_FROM).any():
@@ -154,6 +158,9 @@ def expected_goals(games: pd.DataFrame, team_games: pd.DataFrame, goalie_games: 
         else:
             c = p.carryover
             prior = (c * st[1] / st[3] + (1 - c) * L_att, c * st[2] / st[3] + (1 - c) * L_def)
+        r = roster.get((team, season)) if roster and p.roster_lambda else None
+        if r is not None and not np.isnan(L_att):   # D47: blend in the roster-based start
+            prior = tuple((1 - p.roster_lambda) * a + p.roster_lambda * L * x for a, L, x in zip(prior, (L_att, L_def), r))
         if np.isnan(L_att):          # before any league data there is nothing to lean on
             st = teams[team] = [season, 0.0, 0.0, 0.0]
         else:

@@ -40,3 +40,7 @@ None yet.
     (3) `score_holdout --inputs-only` (real 2025+ inputs load and are complete; no outcomes read); (4)
     `score_holdout --dry-run` (2023-24/2024-25 only), read it; (5) `score_holdout` official, **once**; (6) write the
     outcome under D42 before changing anything. Outcome 2026-12-07: **FAIL** (rules 1 and 2; see D42). One retune allowed, idea not chosen yet; Phase 4 betting work waits.
+17. **2026-12-18, D49: the 5:13 a.m. card priced with tables missing last night's games** (layer: data timing). The data
+    job finishes before the card, but last night's games are not in it yet, so a back-to-back team was priced as
+    rested (up to 8 points off on 4 of 18 plays). Fix: the card checks last night's NHL finals against team_games and
+    makes no play on a game whose team is missing, with a warning; re-run the card later to price those games.

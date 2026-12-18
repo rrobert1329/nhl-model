@@ -41,6 +41,17 @@ def fetch_results(day) -> pd.DataFrame:
     return states.merge(scores, on="game_id", how="outer")
 
 
+def last_night(day) -> pd.DataFrame:
+    """Final games of the day before `day` from the NHL feed (game_id, home, away)."""
+    return parse_scores(fetch_json(f"/score/{day - timedelta(days=1)}"))[["game_id", "home", "away"]]
+
+
+def stale_teams(scores: pd.DataFrame, team_games: pd.DataFrame) -> set:
+    """Teams whose final game in `scores` is not in team_games yet (D49: the morning tables can lag a night)."""
+    miss = scores[~scores.game_id.isin(team_games.game_id)]
+    return set(miss.home) | set(miss.away)
+
+
 def _read(name):
     p = settings.WORK_DIR / name
     return pd.read_parquet(p) if p.exists() else None
@@ -207,6 +218,14 @@ def morning(day, now=None) -> int:
                      "so the tables may be a day old.")
     tg, gg = pd.read_parquet(settings.WORK_DIR / "team_games.parquet"), pd.read_parquet(settings.WORK_DIR / "goalie_games.parquet")
     ylines, bet_log = _yesterday(day, gg, warns)
+    try:
+        stale = stale_teams(last_night(day), tg)
+    except Exception as e:
+        stale = set()
+        warns.append(f"Could not check last night's games against the data ({e}).")
+    if stale:
+        warns.append(f"Last night's games of {', '.join(sorted(stale))} are not in the data yet, so their rest and "
+                     "last result are unknown: no play on their games today (D49). Re-run the card later to price them.")
     games, skipped = split_unknown_venues(slate(day))
     for g in skipped.itertuples():
         warns.append(f"{g.away} @ {g.home} is at a neutral site we have no location for ({g.venue}): "
@@ -238,6 +257,7 @@ def morning(day, now=None) -> int:
             start = pd.to_datetime(fb.commence_utc, utc=True)
             fb = fb[(start.dt.tz_convert(CT).dt.date == day) & (start > now)]  # never price a started game
             new = plays(priced, fb, starters)
+            new = new[~(new.home.isin(stale) | new.away.isin(stale))]
         _write(append_day(bet_log, new, day, keep), "bet_log.parquet")
     names = {_norm_id(i): n for i, n in zip(gg.goalie_id, gg.goalie_name)}
     out = settings.DATA_DIR / "cards"
