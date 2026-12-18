@@ -552,3 +552,29 @@ source and bet rules"); Ryne asked that these be set by data or research.**
   check +0.00038 worse-side but inside the bar: **DROPPED**. Grade (1,793 games, D43 shrink on): today's 0.68020, projected
   0.68031, actual 0.68026: no gain. The rule was not loosened after seeing the numbers. Card unchanged. Reports:
   `docs/player_model_report.md`.
+- **D49. 2026-12-18, Ryne - Player model, second try: better player projections (written before any code was run or
+  any number seen).** Why: D47 rated each skater once (5-on-5 only, three seasons, rookies = average) and did not beat
+  team carryover; Ryne thinks better projections can. Design: `docs/superpowers/specs/2026-12-18-player-projections-v2.md`.
+  **Projection for each skater going into a season** (MoneyPuck season files, seasons before it only):
+  per situation (5-on-5, power play 5-on-4, penalty kill 4-on-5) an attack ratio and a defence ratio (on-ice expected
+  goals for / against versus the league, in logs), four seasons weighted 1, 0.6, 0.36, 0.22; each past season first
+  moved by an **aging curve** (yearly change by age, a weighted quadratic fitted on 5-on-5 pairs of seasons that both end
+  by 2022, both seasons 200+ minutes); then **shrunk by minutes** toward a **newcomer prior** (minutes-weighted average
+  of skaters with under 100 minutes of history, by forward/defence, seasons 2011-2022), K = searched for 5-on-5,
+  K/3 for power play and penalty kill. **Finishing**: goals minus expected goals per expected goal, shrunk by 60
+  expected goals of "average". A skater with no history gets the newcomer prior (not league average).
+  **Team rate for a game**: tonight's skaters weighted by expected ice time (their average over their last 10 games for
+  the team; none yet = median of their position in that lineup), split into situations by their past share of ice time
+  in each (shrunk toward the position average with 300 minutes). Situations are weighted by the league's share of
+  on-ice expected goals in each; the rest of the game counts as average. Attack also gets the lineup's finishing lift.
+  **Lineups**: *projected* = the team's previous game this season (season opener: its own lineup, rosters are public);
+  *actual* = who dressed. Projected is the honest, usable one and decides; actual is report only.
+  **Into the goal model**: each team's attack and defence index = team rating^(1-w) x player rate^w, with
+  w = w0 x k / (k + games played this season) (k = 0 means w0 all season). Goalie, home ice and rest unchanged.
+  **Search (tuning 2015-2022)**: K in {500, 1500} minutes, w0 in {0.25, 0.5, 0.75, 1}, k in {0, 10, 30}; w0 = 0 is
+  today's model. **Keep rule (D25, unchanged)**: best projected setting lowers tuning log loss by at least 0.0005 AND
+  check seasons 2023-2024 are not worse by more than 0.0005, both against today's model. **Grade (once, nothing re-fitted
+  after)**: 2025-26 and 2026-27 to the last saved result, D43 shrink on both. **Card switch**: kept AND graded log loss
+  not worse than today's by more than 0.0005; the card would then use the projected lineup (needs the previous game's
+  box score fetched each morning, built only after a pass). Report only: actual lineups, Oct-Nov vs Dec-Apr, calibration
+  slope. If the player-bio file (birth dates) cannot be downloaded the study stops; it does not run without aging.
