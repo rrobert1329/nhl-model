@@ -129,3 +129,19 @@ def test_player_weight_fades_with_games_played():
     faded = xg_of(games, tg, gg, 1006, replace(NO_ADJ, player_w=1.0, player_k=6.0))[0]   # 6 games played -> w = 0.5
     base = xg_of(games, tg, gg, 1006)[0]
     assert faded == pytest.approx(np.sqrt(base * full_w))
+
+
+def test_fetch_births_uses_season_lists_then_player_pages(tmp_path, monkeypatch):
+    import scripts.studies.player_proj as pp
+
+    class R:
+        def __init__(self, data): self.data = data
+        def raise_for_status(self): pass
+        def json(self): return {"data": self.data}
+
+    monkeypatch.setattr(pp, "SK_DIR", tmp_path)
+    monkeypatch.setattr(pp.time, "sleep", lambda s: None)
+    monkeypatch.setattr(pp, "fetch_json", lambda path: {"birthDate": "1990-01-01"} if "/2/" in path else {})
+    pp.fetch_births([1, 2, 3], get=lambda url, params, timeout: R([{"playerId": 1, "birthDate": "2000-05-05"}]))
+    got = pd.read_csv(tmp_path / "births.csv")
+    assert dict(zip(got.playerId, got.birthDate)) == {1: "2000-05-05", 2: "1990-01-01"}   # 3 not found: not saved

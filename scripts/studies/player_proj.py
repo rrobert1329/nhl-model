@@ -12,6 +12,7 @@ from dataclasses import replace
 
 import numpy as np
 import pandas as pd
+import requests
 
 from nhl import settings
 from nhl.engine.calibrate import shrink_probs
@@ -56,21 +57,33 @@ def season_file(y: int) -> None:
     z.unlink()
 
 
-def fetch_births(pids) -> None:
-    """Birth dates from the NHL player pages (MoneyPuck ids are NHL ids), saved to births.csv; adds only missing ids."""
+STATS_BIOS = "https://api.nhle.com/stats/rest/en/skater/bios"
+
+
+def fetch_births(pids, get=requests.get) -> None:
+    """Birth dates (MoneyPuck ids are NHL ids), saved to births.csv. One NHL stats "bios" call per season covers every
+    skater who played it; the few left go to the NHL player page one at a time. Only found dates are saved."""
     path = SK_DIR / "births.csv"
-    have = pd.read_csv(path) if path.exists() else pd.DataFrame(columns=["playerId", "birthDate"])
-    todo = sorted(set(int(p) for p in pids) - set(have.playerId.astype(int)))
-
-    def get(i):
+    have = pd.read_csv(path).dropna() if path.exists() else pd.DataFrame(columns=["playerId", "birthDate"])
+    found = dict(zip(have.playerId.astype(int), have.birthDate))
+    want = set(int(p) for p in pids)
+    if want - set(found):
+        for y in range(2008, 2027):
+            r = get(STATS_BIOS, params={"isAggregate": "false", "isGame": "false", "limit": -1, "start": 0,
+                                        "cayenneExp": f"seasonId={y}{y + 1} and gameTypeId=2"}, timeout=60)
+            r.raise_for_status()
+            found.update({int(d["playerId"]): d["birthDate"] for d in r.json().get("data", []) if d.get("birthDate")})
+    left = sorted(want - set(found))
+    print(f"birth dates: {len(want & set(found))} of {len(want)} from the season lists; {len(left)} by player page", flush=True)
+    for i in left:
         try:
-            return i, fetch_json(f"/player/{i}/landing").get("birthDate")
+            d = fetch_json(f"/player/{i}/landing").get("birthDate")
         except Exception:
-            return i, None
-
-    with ThreadPoolExecutor(8) as pool:
-        new = pd.DataFrame(list(pool.map(get, todo)), columns=["playerId", "birthDate"])
-    pd.concat([have, new], ignore_index=True).to_csv(path, index=False)
+            d = None
+        if d:
+            found[i] = d
+        time.sleep(0.3)
+    pd.DataFrame(sorted(found.items()), columns=["playerId", "birthDate"]).to_csv(path, index=False)
 
 
 def fetch_data(results: pd.DataFrame, lines: list) -> None:
@@ -97,13 +110,20 @@ def fetch_data(results: pd.DataFrame, lines: list) -> None:
             except Exception:
                 return i, None
 
-        with ThreadPoolExecutor(8) as pool, zipfile.ZipFile(path, "a", zipfile.ZIP_DEFLATED) as z:
+        miss = []
+        with ThreadPoolExecutor(3) as pool, zipfile.ZipFile(path, "a", zipfile.ZIP_DEFLATED) as z:
             for i, js in pool.map(get, todo):
                 if js is None:
-                    failed += 1
+                    miss.append(i)
                 else:
                     z.writestr(f"{i}.json", json.dumps(js))
-        print(f"box scores {season}: fetched {len(todo)}", flush=True)
+            for i in list(miss):          # the NHL feed turns away bursts: second try one at a time, slowly
+                time.sleep(1.0)
+                i, js = get(i)
+                if js is not None:
+                    z.writestr(f"{i}.json", json.dumps(js)); miss.remove(i)
+        failed += len(miss)
+        print(f"box scores {season}: {len(todo)} needed, {len(todo) - len(miss)} saved", flush=True)
     lines += [f"Box scores that could not be fetched: {failed}.", ""]
 
 

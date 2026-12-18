@@ -583,3 +583,7 @@ source and bet rules"); Ryne asked that these be set by data or research.**
   (the skater twin of the goalie files the daily job already uses, game-by-game, summed to season totals per situation),
   and birth dates come from the NHL's player pages instead of MoneyPuck's bio file. Rule otherwise unchanged: if under
   90% of skaters have a birth date, the study stops.
+- D49 amendment 2, 2026-12-18, before any number was seen (the second run stopped at the birth-date check, as the rule
+  says): the NHL feed turned away most of the thousands of one-player requests. Birth dates now come first from the
+  NHL stats site's season skater lists (one request per season), then the player page for the few left; box scores
+  are fetched more gently and failures retried one at a time. The 90% stop rule is unchanged.
