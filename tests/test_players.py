@@ -110,3 +110,11 @@ def test_lineup_column_moves_both_teams_opposite_ways():
     got = xg_of(games, tg, gg, 1006, replace(NO_ADJ, lineup_beta=1.0))
     assert got[0] == pytest.approx(base[0] * np.exp(0.1)) and got[1] == pytest.approx(base[1] * np.exp(-0.1))
     assert xg_of(games, tg, gg, 1006, replace(NO_ADJ, lineup_beta=0.0)) == pytest.approx(base)
+
+
+def test_first_game_of_each_team_season_is_found():
+    from scripts.studies.player_model import firsts_of
+    lu = pd.concat([lineup("TOR", 2, date(2021, 10, 3), [1]), lineup("TOR", 1, date(2021, 10, 1), [1]),
+                    lineup("TOR", 3, date(2022, 10, 1), [1])])
+    games = pd.DataFrame({"game_id": [1, 2, 3], "season": [2021, 2021, 2022]})
+    assert firsts_of(lu, games) == {("TOR", 2021): 1, ("TOR", 2022): 3}
