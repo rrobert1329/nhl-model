@@ -500,3 +500,14 @@ source and bet rules"); Ryne asked that these be set by data or research.**
   games. In between: keep logging and rerun in four weeks. **Secondary, report only (cannot decide anything, about 15
   plays):** average closing-line value for plays where our side had load above 0.05 versus the rest. Known limit: an
   absence known before the morning snapshot is already in that price, so it adds noise and makes the test conservative.
+- **D46 result, 2026-12-18 (ad hoc check, no code committed; box scores from the NHL feed, odds log from Drive).**
+  Primary test: 65 games (Dec 8-16) had two or more odds snapshots and a box-score lineup. r = -0.47, 95% range
+  -0.64 to -0.25 (rule: worth building if r <= -0.25 and the range is below 0) = **PASS, worth building**. Size: each
+  0.10 of extra home absence load (about one top-six forward or top-four defenceman) moved Pinnacle's home chance down
+  about 1.5 points on average. Robustness (looked at after the main result, not a decision): Pinnacle at both ends only
+  (35 games) r = -0.38 (-0.64 to -0.06); first price from the median of books (30 games) r = -0.53; dropping the three
+  biggest absences r = -0.43. Caveats: 16 of the 81 games with two snapshots did not match a box score and were not
+  chased; average gap between snapshots was 21 hours, so the move holds all news, not only lineups; 30 of the 65 starts
+  came from the median of books because Pinnacle was missing that morning. Secondary (report only, 14 plays with a
+  close): only 3 plays had our own side missing a top player (mean closing-line value -4.7%) against 11 without
+  (-2.7%), so lineup news explains at most a small part of our negative closing-line value so far.
