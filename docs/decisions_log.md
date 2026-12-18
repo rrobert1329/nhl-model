@@ -486,3 +486,17 @@ source and bet rules"); Ryne asked that these be set by data or research.**
   on, so not a fair test): slope 1.00, every bin within 1.3 standard errors. Reading: the problem lives in one season,
   not in the heavy-favourite tail (the 75+ bin has only 39 games). A shrink is NOT added yet; next step is the
   where-and-how-hard study on heavy favourites with the 2026-27 games added as they finish, rule written first.
+- **D46. 2026-12-18, Ryne - Does a lineup change explain why the market moves away from us? (rule written before any
+  lineup data was pulled or compared).** Why: the engine rates teams, not skaters, so it cannot see injuries or
+  scratches (D45 audit). Data limit: the card saved only DailyFaceoff's starting-goalie page, so no lineup was stored at
+  bet time. So lineups are rebuilt after the fact from the NHL box scores (who dressed, ice time).
+  **Absence load** for a team in a game = the share of its usual top-10 skaters' ice time that did not dress: usual =
+  the 6 forwards and 4 defencemen with the most total ice time in that team's previous 10 games; each one's weight is
+  their share of those ten players' total ice time; load = sum of the weights of those who did not dress.
+  **Primary test (all games with a morning and a close snapshot in our odds log, Dec 8-16, expected 80+):** correlate
+  (home load - away load) with the move in Pinnacle's no-vig home chance from the first snapshot of the day to the last
+  snapshot before the start (Pearson r, 95% range by Fisher z). **Worth building a lineup adjustment:** r <= -0.25 with
+  the 95% range below 0 (more home absences, home chance falls). **Not worth it now:** |r| < 0.15, or fewer than 60
+  games. In between: keep logging and rerun in four weeks. **Secondary, report only (cannot decide anything, about 15
+  plays):** average closing-line value for plays where our side had load above 0.05 versus the rest. Known limit: an
+  absence known before the morning snapshot is already in that price, so it adds noise and makes the test conservative.
