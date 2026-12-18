@@ -511,3 +511,17 @@ source and bet rules"); Ryne asked that these be set by data or research.**
   came from the median of books because Pinnacle was missing that morning. Secondary (report only, 14 plays with a
   close): only 3 plays had our own side missing a top player (mean closing-line value -4.7%) against 11 without
   (-2.7%), so lineup news explains at most a small part of our negative closing-line value so far.
+- **D47. 2026-12-18, Ryne - Player-based model: what counts as a pass (written before any backtest number was looked at).**
+  Design: `docs/superpowers/specs/2026-12-18-player-model-design.md`. Ryne's choices: if it passes, the card switches to
+  it (on the branch, not merged to main); same bar as before; 2015 to now; report both lineup versions.
+  **What is compared:** the same engine with and without the new layers, same inputs (starters from box scores for both),
+  all other settings fixed at `ratings.json`, log loss from the quick analytic win chance (as in D25/D40).
+  **Searches (tuning seasons 2015-2022 only):** Layer 1 over K in {300, 900, 2700} minutes and lambda in {0, .25, .5, .75, 1};
+  then Layer 2 on top of the kept Layer 1 over beta in {0, .5, 1, 2}, once for actual lineups and once for projected.
+  Best = lowest tuning log loss. **Keep rule (D25, unchanged):** a layer is kept if it lowers tuning log loss by at least
+  0.0005 AND does not raise log loss on the check seasons (2023-2024) by more than 0.0005, each against the model without that layer.
+  **Report only (decides nothing):** log loss and calibration slope by Oct-Nov vs Dec-Apr, and by first 40 games of a season.
+  **Final grade (once, after the keep decisions):** 2025-26 and 2026-27 to date, with the D43 shrink applied to both
+  models alike. **Card switch rule:** Layer 1 kept AND graded log loss not worse than today's model by more than 0.0005.
+  Layer 2 is never switched into the card (no live lineup feed); its result is reported either way. If nothing is
+  kept, the card stays as it is and the report says so. Nothing is re-fitted after the grade.
