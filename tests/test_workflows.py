@@ -59,3 +59,8 @@ def test_card_workflows():
     close_part = sync[sync.index("  pull-close)"):sync.index("  *)")]
     assert "pull work --include odds_log.parquet" in close_part
     assert "push work --include odds_log.parquet" in close_part and "pull reports" not in close_part
+    # the goalie re-check runs in the close job, after the snapshot, and its outputs reach Drive
+    steps = load("close.yml")["jobs"]["close"]["steps"]
+    runs = [s.get("run", "") for s in steps]
+    assert runs.index("python -m scripts.card recheck") > runs.index("python -m scripts.card close")
+    assert "bet_log.parquet" in close_part and "recheck_" in close_part

@@ -467,3 +467,13 @@ source and bet rules"); Ryne asked that these be set by data or research.**
   risk is a staking question, not a play-count one. Every play that clears its bar is logged. While paper logging,
   every play is a flat 1-unit bet (Ryne); quarter Kelly stays in the bet log for comparison only. Real-money
   staking is decided again when the go-live test is passed.
+- D44 amendment 4, 2026-12-18, Ryne (keep the early card, skip no games; found in the D49 study on the study branch):
+  the 5:13 a.m. tables do not yet hold last night's games, so a back-to-back team was priced as rested. (1) Before
+  pricing, the card reads last night's final scores from the NHL feed and fills in any game the tables lack (goals,
+  rest, travel, last result; its xG reaches the ratings the next day), with that game's starting goalies from the box
+  score for the goalie fallback. Every game is still priced; the card says which games were filled. Plays are held
+  only if the NHL feed for last night cannot be read at all. (2) Goalie re-check: each close job (4:43, 6:43, 8:43 p.m.)
+  also re-reads DailyFaceoff, compares the starters with the morning card's, and for each open play whose game's
+  starter changed writes the new model chance and EV at the logged price (`recheck_note` in the bet log,
+  `cards/recheck_<date>.md`). The logged play, its CLV and the morning goalie log are never rewritten. The model is
+  unchanged.
