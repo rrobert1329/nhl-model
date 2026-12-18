@@ -547,3 +547,8 @@ source and bet rules"); Ryne asked that these be set by data or research.**
   points of win chance). Same keep rule (tuning gain >= 0.0005 and check not worse by more than 0.0005, each vs beta 0),
   tuning 2015-2022, check 2023-2024, then the same grade on 2025-26 and 2026-27 to date with the D43 shrink on both.
   Whatever the result, it does not change the card (no live lineup feed); a kept result only says a lineup feed is worth building.
+- **D48 result, 2026-12-18 (exploratory).** Absence load, actual lineups: best beta 0.2, tuning gain +0.00047 (bar 0.0005,
+  missed by 0.00003), check change -0.00060 (better): **DROPPED by the rule**. Projected lineups: beta 0.2, tuning +0.00027,
+  check +0.00038 worse-side but inside the bar: **DROPPED**. Grade (1,793 games, D43 shrink on): today's 0.68020, projected
+  0.68031, actual 0.68026: no gain. The rule was not loosened after seeing the numbers. Card unchanged. Reports:
+  `docs/player_model_report.md`.
