@@ -587,3 +587,11 @@ source and bet rules"); Ryne asked that these be set by data or research.**
   says): the NHL feed turned away most of the thousands of one-player requests. Birth dates now come first from the
   NHL stats site's season skater lists (one request per season), then the player page for the few left; box scores
   are fetched more gently and failures retried one at a time. The 90% stop rule is unchanged.
+
+### D49 amendment 3 (2026-12-18, before any result was seen)
+
+The third run fetched every box score, then stopped when the NHL stats site answered the first season's skater list
+with "400 Bad Request" (the query spelling it would not accept). No model numbers were computed. Change: each season's
+list is now asked for in the spellings nhl.com itself uses (spaces as %20, a sort order, the seasonId range form);
+if all fail, the run prints the reply and goes on, and the NHL player page fills the gap one player at a time, with
+retries and a 1-second gap. The 90% birth-date rule and everything else in D49 are unchanged.

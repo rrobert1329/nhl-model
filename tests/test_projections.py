@@ -135,13 +135,30 @@ def test_fetch_births_uses_season_lists_then_player_pages(tmp_path, monkeypatch)
     import scripts.studies.player_proj as pp
 
     class R:
+        status_code = 200
         def __init__(self, data): self.data = data
-        def raise_for_status(self): pass
         def json(self): return {"data": self.data}
 
     monkeypatch.setattr(pp, "SK_DIR", tmp_path)
     monkeypatch.setattr(pp.time, "sleep", lambda s: None)
     monkeypatch.setattr(pp, "fetch_json", lambda path: {"birthDate": "1990-01-01"} if "/2/" in path else {})
-    pp.fetch_births([1, 2, 3], get=lambda url, params, timeout: R([{"playerId": 1, "birthDate": "2000-05-05"}]))
+    pp.fetch_births([1, 2, 3], get=lambda url, timeout: R([{"playerId": 1, "birthDate": "2000-05-05"}]))
     got = pd.read_csv(tmp_path / "births.csv")
     assert dict(zip(got.playerId, got.birthDate)) == {1: "2000-05-05", 2: "1990-01-01"}   # 3 not found: not saved
+
+
+def test_bios_season_tries_other_spellings_after_400(monkeypatch):
+    import scripts.studies.player_proj as pp
+    monkeypatch.setattr(pp.time, "sleep", lambda s: None)
+    calls = []
+
+    class R:
+        def __init__(self, code): self.status_code, self.text = code, "bad"
+        def json(self): return {"data": [{"playerId": 9, "birthDate": "1999-09-09"}]}
+
+    def get(url, timeout):
+        calls.append(url)
+        return R(200 if len(calls) == 3 else 400)
+    assert pp._bios_season(2010, get) == [{"playerId": 9, "birthDate": "1999-09-09"}]
+    assert "%20and%20" in calls[0] and "+" not in calls[0]
+    assert pp._bios_season(2010, lambda url, timeout: R(400)) == []

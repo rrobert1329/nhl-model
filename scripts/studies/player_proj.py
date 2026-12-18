@@ -13,6 +13,7 @@ from dataclasses import replace
 import numpy as np
 import pandas as pd
 import requests
+from urllib.parse import quote, urlencode
 
 from nhl import settings
 from nhl.engine.calibrate import shrink_probs
@@ -60,6 +61,26 @@ def season_file(y: int) -> None:
 STATS_BIOS = "https://api.nhle.com/stats/rest/en/skater/bios"
 
 
+def _bios_season(y, get):
+    """One season's skater bios. The stats site has rejected some query spellings (HTTP 400), so try the spellings
+    nhl.com itself uses; print the reply when all fail and carry on (the player pages fill the gap)."""
+    s = f"{y}{y + 1}"
+    tries = [f"gameTypeId=2 and seasonId<={s} and seasonId>={s}", f"seasonId={s} and gameTypeId=2", f"seasonId={s}"]
+    for exp in tries:
+        for extra in ({"sort": '[{"property":"playerId","direction":"ASC"}]'}, {}):
+            q = {"isAggregate": "false", "isGame": "false", "start": 0, "limit": -1, "cayenneExp": exp, **extra}
+            try:
+                r = get(STATS_BIOS + "?" + urlencode(q, quote_via=quote), timeout=60)
+                if r.status_code == 200:
+                    return r.json().get("data", [])
+                last = f"{r.status_code} {r.text[:200]}"
+            except Exception as e:
+                last = repr(e)[:200]
+            time.sleep(1)
+    print(f"bios {s}: every query spelling failed, last reply: {last}", flush=True)
+    return []
+
+
 def fetch_births(pids, get=requests.get) -> None:
     """Birth dates (MoneyPuck ids are NHL ids), saved to births.csv. One NHL stats "bios" call per season covers every
     skater who played it; the few left go to the NHL player page one at a time. Only found dates are saved."""
@@ -69,20 +90,21 @@ def fetch_births(pids, get=requests.get) -> None:
     want = set(int(p) for p in pids)
     if want - set(found):
         for y in range(2008, 2027):
-            r = get(STATS_BIOS, params={"isAggregate": "false", "isGame": "false", "limit": -1, "start": 0,
-                                        "cayenneExp": f"seasonId={y}{y + 1} and gameTypeId=2"}, timeout=60)
-            r.raise_for_status()
-            found.update({int(d["playerId"]): d["birthDate"] for d in r.json().get("data", []) if d.get("birthDate")})
+            rows = _bios_season(y, get)
+            found.update({int(d["playerId"]): d["birthDate"] for d in rows if d.get("birthDate")})
     left = sorted(want - set(found))
     print(f"birth dates: {len(want & set(found))} of {len(want)} from the season lists; {len(left)} by player page", flush=True)
     for i in left:
-        try:
-            d = fetch_json(f"/player/{i}/landing").get("birthDate")
-        except Exception:
-            d = None
+        d = None
+        for wait in (1, 5, 15):
+            try:
+                d = fetch_json(f"/player/{i}/landing").get("birthDate")
+                break
+            except Exception:
+                time.sleep(wait)
         if d:
             found[i] = d
-        time.sleep(0.3)
+        time.sleep(1)
     pd.DataFrame(sorted(found.items()), columns=["playerId", "birthDate"]).to_csv(path, index=False)
 
 
