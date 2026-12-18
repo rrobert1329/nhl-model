@@ -578,3 +578,8 @@ source and bet rules"); Ryne asked that these be set by data or research.**
   not worse than today's by more than 0.0005; the card would then use the projected lineup (needs the previous game's
   box score fetched each morning, built only after a pass). Report only: actual lineups, Oct-Nov vs Dec-Apr, calibration
   slope. If the player-bio file (birth dates) cannot be downloaded the study stops; it does not run without aging.
+- D49 amendment, 2026-12-18, before any number was seen (the first run stopped while loading data): moneypuck.com
+  answers scripts with a "data license" page instead of the file. Skater data now comes from MoneyPuck's download host
+  (the skater twin of the goalie files the daily job already uses, game-by-game, summed to season totals per situation),
+  and birth dates come from the NHL's player pages instead of MoneyPuck's bio file. Rule otherwise unchanged: if under
+  90% of skaters have a birth date, the study stops.

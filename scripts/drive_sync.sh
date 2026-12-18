@@ -31,14 +31,14 @@ case "${1:-}" in
   pull-study) # everything a study reads
     pull work
     pull raw/shots
-    pull raw/mp_skaters
+    pull raw/players
     pull raw/boxscores
     pull raw --include sizes.json --include results_history.parquet
     ;;
   push-results) # study outputs only
     push results
     push raw/shots # cached data these studies produce
-    push raw/mp_skaters
+    push raw/players
     push raw/boxscores
     push raw --include results_history.parquet
     push work --include history_predictions.parquet --include holdout_predictions.parquet --include retune_predictions.parquet # Phase 3 files

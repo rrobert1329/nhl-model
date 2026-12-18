@@ -28,19 +28,58 @@ from scripts.studies.tune_ratings import CHECK_LAST, TUNE_FIRST, TUNE_LAST, keep
 
 KS, W0S, FADES = (500, 1500), (0.25, 0.5, 0.75, 1.0), (0, 10, 30)    # fixed in D49
 GRADE_SEASONS = (2025, 2026)
-MP = "https://moneypuck.com/moneypuck/playerData"
-SKATERS_URL = MP + "/seasonSummary/{y}/regular/skaters.csv"
-BIOS_URL = MP + "/playerBioInfo/allPlayersLookup.csv"
-SK_DIR, BOX_DIR = settings.RAW_DIR / "mp_skaters", settings.RAW_DIR / "boxscores"
+# the skater twin of settings.MP_GOALIE_GAMES_URL (MoneyPuck's download host, listed on moneypuck.com/data.htm);
+# moneypuck.com itself answers scripts with a "data license" page instead of the file (seen 2026-12-18)
+SKATERS_URL = "https://peter-tanner.com/moneypuck/downloads/seasonPlayersSummary/skaters/{y}.zip"
+SK_DIR, BOX_DIR = settings.RAW_DIR / "players", settings.RAW_DIR / "boxscores"
+SUM_COLS = ["icetime", "OnIce_F_scoreVenueAdjustedxGoals", "OnIce_A_scoreVenueAdjustedxGoals", "I_F_xGoals", "I_F_goals"]
+
+
+def season_file(y: int) -> None:
+    """Download one season's game-by-game skater zip and save its season totals (per player and situation) as a CSV.
+    shortcut: only the totals are kept (the zips are large); keep the zip if per-game skater data is ever needed."""
+    z = SK_DIR / f"skaters_{y}.zip"
+    download(SKATERS_URL.format(y=y), z)
+    if not zipfile.is_zipfile(z):
+        z.unlink()
+        raise IOError(f"{SKATERS_URL.format(y=y)} did not return a zip file")
+    with zipfile.ZipFile(z) as zz:
+        df = pd.concat([pd.read_csv(zz.open(n)) for n in zz.namelist() if n.endswith(".csv")], ignore_index=True)
+    for adj, plain in (("OnIce_F_scoreVenueAdjustedxGoals", "OnIce_F_xGoals"), ("OnIce_A_scoreVenueAdjustedxGoals", "OnIce_A_xGoals")):
+        if adj not in df:
+            df[adj] = df[plain]
+    df = df[df.get("playoffGame", 0) == 0] if "playoffGame" in df else df
+    pos = df.groupby("playerId").position.last()
+    out = df.groupby(["playerId", "situation"], as_index=False)[SUM_COLS].sum()
+    out["position"] = out.playerId.map(pos)
+    out.to_csv(SK_DIR / f"skaters_{y}.csv", index=False)
+    z.unlink()
+
+
+def fetch_births(pids) -> None:
+    """Birth dates from the NHL player pages (MoneyPuck ids are NHL ids), saved to births.csv; adds only missing ids."""
+    path = SK_DIR / "births.csv"
+    have = pd.read_csv(path) if path.exists() else pd.DataFrame(columns=["playerId", "birthDate"])
+    todo = sorted(set(int(p) for p in pids) - set(have.playerId.astype(int)))
+
+    def get(i):
+        try:
+            return i, fetch_json(f"/player/{i}/landing").get("birthDate")
+        except Exception:
+            return i, None
+
+    with ThreadPoolExecutor(8) as pool:
+        new = pd.DataFrame(list(pool.map(get, todo)), columns=["playerId", "birthDate"])
+    pd.concat([have, new], ignore_index=True).to_csv(path, index=False)
 
 
 def fetch_data(results: pd.DataFrame, lines: list) -> None:
     """Download what is not on disk yet. Box scores are kept as one zip of raw JSON per season."""
+    SK_DIR.mkdir(parents=True, exist_ok=True)
     for y in range(2008, 2026):
-        if not (SK_DIR / f"{y}.csv").exists():
-            download(SKATERS_URL.format(y=y), SK_DIR / f"{y}.csv")
-    if not (SK_DIR / "allPlayersLookup.csv").exists():
-        download(BIOS_URL, SK_DIR / "allPlayersLookup.csv")      # D49: no bios -> the study stops here
+        if not (SK_DIR / f"skaters_{y}.csv").exists():
+            season_file(y)
+            print(f"skaters {y}: saved", flush=True)
     BOX_DIR.mkdir(parents=True, exist_ok=True)
     res = results.assign(season=results.game_id // 1_000_000)
     res = res[(res.season >= 2015) & (res.game_id.astype(str).str[4:6] == "02")]
@@ -78,9 +117,12 @@ def load_players():
                 lus.append(lu); sts.append(st)
     lineups = pd.concat(lus, ignore_index=True)
     starters = pd.concat(sts, ignore_index=True).astype({"starter_id": "Int64"})
-    by_season = {y: sit_rows(pd.read_csv(SK_DIR / f"{y}.csv")) for y in range(2008, 2026)}
-    bios = pd.read_csv(SK_DIR / "allPlayersLookup.csv")
+    by_season = {y: sit_rows(pd.read_csv(SK_DIR / f"skaters_{y}.csv")) for y in range(2008, 2026)}
+    fetch_births(set(lineups.pid) | {p for r in by_season.values() for p in r.pid})
+    bios = pd.read_csv(SK_DIR / "births.csv")
     births = dict(zip(bios.playerId, bios.birthDate))
+    if sum(isinstance(v, str) for v in births.values()) < 0.9 * len(births):   # D49: no aging -> stop, do not run without it
+        raise SystemExit("fewer than 90% of skaters have a birth date; the study stops (D49)")
     return lineups, starters, by_season, births
 
 
