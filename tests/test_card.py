@@ -65,6 +65,46 @@ def test_today_rows_have_b2b_and_no_result():
     assert list(rows.home_starter_id) == [1, 3]
 
 
+def _yesterday_scores(tg):
+    """Last night's games in the NHL score-feed shape (what last_night returns)."""
+    y = tg[tg.game_date == tg.game_date.max()]
+    h, a = y[y.is_home.astype(bool)], y[~y.is_home.astype(bool)]
+    return pd.DataFrame(dict(game_id=h.game_id.values, game_date=h.game_date.values, home=h.team.values,
+                             away=h.opponent.values, home_goals=h.goals_for.values, away_goals=h.goals_against.values,
+                             last_period="REG"))
+
+
+def test_last_nights_games_filled_from_the_feed_give_the_right_rest():
+    # D49: the 5 a.m. tables can miss last night's games; filled from the NHL feed, the back-to-back is still seen
+    tg, gg = history()
+    stale = tg[tg.game_date < tg.game_date.max()]
+    extra_tg, extra_gg, notes = C.fill_last_night(_yesterday_scores(tg), stale, gg[gg.game_id.isin(stale.game_id)],
+                                                  lambda gid: pd.DataFrame(columns=["game_id", "team", "starter_id"]))
+    assert sorted(extra_tg.team) == ["BOS", "MTL", "NYR", "TOR"] and extra_gg.empty
+    assert "no box score" not in " ".join(notes)
+    rows = S.today_rows(slate_df(), starters_df(), pd.concat([stale, extra_tg]))
+    assert rows.home_b2b.all() and rows.away_b2b.all()
+    assert not S.today_rows(slate_df(), starters_df(), stale).home_b2b.any()   # without the fill: priced as rested
+    assert len(S.price_slate(slate_df(), starters_df(), (stale, gg), NO_ADJ, SIM, n_sims=2000, extra_games=extra_tg)) == 2
+    # games already in the tables are not filled twice
+    assert C.fill_last_night(_yesterday_scores(tg), tg, gg, lambda gid: None)[0].empty
+
+
+def test_fill_last_night_adds_starters_for_the_goalie_fallback_and_notes_a_missing_box_score():
+    tg, gg = history()
+    stale = tg[tg.game_date < tg.game_date.max()]
+    sc = _yesterday_scores(tg)
+    tor = int(sc.game_id[sc.home == "TOR"].iloc[0])
+
+    def box(gid):
+        if gid == tor:
+            return pd.DataFrame(dict(game_id=[tor, tor], team=["TOR", "MTL"], starter_id=[2, 5]))
+        raise RuntimeError("feed down")
+    _, extra_gg, notes = C.fill_last_night(sc, stale, gg, box)
+    assert sorted(zip(extra_gg.team, extra_gg.goalie_id)) == [("MTL", 5), ("TOR", 2)]
+    assert any("No box score" in n and "BOS" in n for n in notes)
+
+
 def test_today_games_never_update_ratings():
     tg, gg = history()
     a = S.price_slate(slate_df(), starters_df(), (tg, gg), NO_ADJ, SIM, n_sims=2000)
@@ -282,6 +322,8 @@ def data(tmp_path, monkeypatch):
     monkeypatch.setattr(C, "N_SIMS", 1000)
     monkeypatch.setattr(C, "fetch_dailyfaceoff", lambda d: "")
     monkeypatch.setattr(C, "fetch_results", lambda d: pd.DataFrame(columns=["game_id", "schedule_state", "home_goals", "away_goals"]))
+    monkeypatch.setattr(C, "last_night", lambda d: _yesterday_scores(tg))
+    monkeypatch.setattr(C, "box_starters", lambda gid: pd.DataFrame(columns=["game_id", "team", "starter_id"]))
     return tmp_path
 
 
@@ -313,6 +355,73 @@ def test_morning_card_idempotent_and_no_key(data, monkeypatch):
     assert len(log) == 1 and log.side.iloc[0] == "home"  # TOR at +250 at DraftKings
     assert len(pd.read_parquet(data / "work" / "goalie_log.parquet")) == 4
     assert pd.read_parquet(data / "work" / "odds_log.parquet").taken_at.nunique() == 2
+
+
+def test_morning_prices_every_game_when_last_night_is_missing_from_the_tables(data, monkeypatch):
+    tg = pd.read_parquet(data / "work" / "team_games.parquet")
+    tg[tg.game_date < tg.game_date.max()].to_parquet(data / "work" / "team_games.parquet")
+    monkeypatch.setattr(C, "slate", lambda d: slate_df())
+    monkeypatch.setenv("ODDS_API_KEY", "k")
+    monkeypatch.setattr(C, "fetch_odds", lambda key: (_events(), 7))
+    assert C.run("morning", TODAY, now=MORNING) == 0
+    assert len(pd.read_parquet(data / "work" / "bet_log.parquet")) == 1      # nothing skipped
+    card = (data / "cards" / f"card_{TODAY}.md").read_text()
+    assert "filled in from the NHL feed" in card and "BOS, MTL, NYR, TOR" in card
+
+
+def test_morning_holds_plays_when_last_night_cannot_be_read(data, monkeypatch):
+    monkeypatch.setattr(C, "slate", lambda d: slate_df())
+    monkeypatch.setenv("ODDS_API_KEY", "k")
+    monkeypatch.setattr(C, "fetch_odds", lambda key: (_events(), 7))
+
+    def down(d):
+        raise RuntimeError("feed down")
+    monkeypatch.setattr(C, "last_night", down)
+    assert C.run("morning", TODAY, now=MORNING) == 0
+    assert len(pd.read_parquet(data / "work" / "bet_log.parquet")) == 0
+    card = (data / "cards" / f"card_{TODAY}.md").read_text()
+    assert "Could not read last night's games" in card and "feed down" in card
+
+
+def _dfo(starters):
+    """A DailyFaceoff-like page is not needed: recheck uses goalies.project, patched here."""
+    return lambda games, html, gg, tg, day: starters
+
+
+def test_recheck_flags_a_play_whose_starter_changed_and_reprices_it(data, monkeypatch):
+    monkeypatch.setattr(C, "slate", lambda d: slate_df())
+    monkeypatch.setenv("ODDS_API_KEY", "k")
+    monkeypatch.setattr(C, "fetch_odds", lambda key: (_events(), 7))
+    assert C.run("morning", TODAY, now=MORNING) == 0
+    morning = pd.read_parquet(data / "work" / "goalie_log.parquet")
+    play = pd.read_parquet(data / "work" / "bet_log.parquet").iloc[0]           # TOR, game 9001
+    new = morning.drop(columns="date").copy()
+    alt = 1 if int(new.goalie_id[new.team == "TOR"].iloc[0]) == 2 else 2
+    new.loc[new.team == "TOR", ["goalie_id", "source", "confirmed"]] = [alt, "dailyfaceoff", True]   # a different starter
+    new.loc[new.team == "BOS", ["source", "confirmed"]] = ["dailyfaceoff", True]                   # confirmed, same
+    monkeypatch.setattr(C, "project", _dfo(new))
+    assert C.run("recheck", TODAY, now=pd.Timestamp("2026-12-08T22:45:00Z")) == 0
+    log = pd.read_parquet(data / "work" / "bet_log.parquet")
+    note = log.recheck_note.iloc[0]
+    assert "TOR" in note and "changed" in note and "EV" in note
+    assert log.p_model.iloc[0] == play.p_model                                  # the logged play is not rewritten
+    rc = (data / "cards" / f"recheck_{TODAY}.md").read_text()
+    assert "TOR" in rc and "BOS" in rc and "confirmed" in rc
+    # the morning goalie log stays as it was (it is scored against the real starters)
+    pd.testing.assert_frame_equal(pd.read_parquet(data / "work" / "goalie_log.parquet"), morning)
+
+
+def test_recheck_with_no_changes_says_so(data, monkeypatch):
+    monkeypatch.setattr(C, "slate", lambda d: slate_df())
+    monkeypatch.setenv("ODDS_API_KEY", "k")
+    monkeypatch.setattr(C, "fetch_odds", lambda key: (_events(), 7))
+    assert C.run("morning", TODAY, now=MORNING) == 0
+    same = pd.read_parquet(data / "work" / "goalie_log.parquet").drop(columns="date")
+    monkeypatch.setattr(C, "project", _dfo(same))
+    assert C.run("recheck", TODAY, now=pd.Timestamp("2026-12-08T22:45:00Z")) == 0
+    rc = (data / "cards" / f"recheck_{TODAY}.md").read_text()
+    assert "No projected starter changed" in rc
+    assert pd.read_parquet(data / "work" / "bet_log.parquet").recheck_note.fillna("").eq("").all()
 
 
 def test_rerun_after_a_start_keeps_started_games(data, monkeypatch):

@@ -97,7 +97,7 @@ Add cases as they appear.
 |---|---|---|
 | 4:27 a.m. | `daily-data` | downloads and checks the NHL data (see CHECKS.md). A BLOCK here means no card. |
 | about 5:15 a.m., right after the data job | `card` | reads the projected goalies, prices every game that has not started, writes the card. |
-| 4:43 p.m., 6:43 p.m. and 8:43 p.m. | `close` | saves an odds snapshot (one lands before the 6:00, 7:00 and 9:00 p.m. starts). A game's closing line is the last snapshot before it starts. |
+| 4:43 p.m., 6:43 p.m. and 8:43 p.m. | `close` | saves an odds snapshot (one lands before the 6:00, 7:00 and 9:00 p.m. starts). A game's closing line is the last snapshot before it starts. Then the goalie re-check: if a play's starting goalie changed since the morning, `cards/recheck_<date>.md` and the play's `recheck_note` show the new model chance and EV (D44 amendment 4). |
 
 These jobs are started by two Claude scheduled tasks, "NHL morning card" (5:13 a.m.: data job, then card job, then a phone summary) and "NHL closing-line snapshots", because GitHub's own schedule runs hours late (D44 amendment 2).
 
