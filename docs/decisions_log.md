@@ -478,3 +478,11 @@ source and bet rules"); Ryne asked that these be set by data or research.**
   otherwise **calibrated**. Only an overconfident result opens a shrink study (where it starts and how hard); a
   calibrated or underconfident result means the big edges on the card come from somewhere else (book prices, goalie
   switch pricing) and the shrink is NOT added. Betting lines are not used here.
+- **D45 result, 2026-12-18** (ad hoc check on the Drive holdout file and results history; games through 2026-12-06, no code
+  committed). Out-of-sample 1,787 games: slope 0.78 (95% range 0.56-0.99) = **overconfident by the D45 rule**, but only
+  just. Favourites the model gives 55-60% won 52.2% (-2.5 standard errors); 60-65% won 59.6% (pred 62.2%); 65-70% won
+  61.7% (pred 67.1%); 70-75% won 77.6% (pred 72.5%); 75+ won 66.7% of 39 (pred 78%). Split by season: 2025-26 slope 0.59
+  (0.33-0.85, clearly overconfident); 2026-27 to date slope 1.21 (0.80-1.62, fine, 475 games). History 2015-2024 (tuned
+  on, so not a fair test): slope 1.00, every bin within 1.3 standard errors. Reading: the problem lives in one season,
+  not in the heavy-favourite tail (the 75+ bin has only 39 games). A shrink is NOT added yet; next step is the
+  where-and-how-hard study on heavy favourites with the 2026-27 games added as they finish, rule written first.
