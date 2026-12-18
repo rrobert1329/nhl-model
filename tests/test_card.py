@@ -282,6 +282,7 @@ def data(tmp_path, monkeypatch):
     monkeypatch.setattr(C, "N_SIMS", 1000)
     monkeypatch.setattr(C, "fetch_dailyfaceoff", lambda d: "")
     monkeypatch.setattr(C, "fetch_results", lambda d: pd.DataFrame(columns=["game_id", "schedule_state", "home_goals", "away_goals"]))
+    monkeypatch.setattr(C, "last_night", lambda d: pd.DataFrame(columns=["game_id", "home", "away"]))
     return tmp_path
 
 
@@ -313,6 +314,27 @@ def test_morning_card_idempotent_and_no_key(data, monkeypatch):
     assert len(log) == 1 and log.side.iloc[0] == "home"  # TOR at +250 at DraftKings
     assert len(pd.read_parquet(data / "work" / "goalie_log.parquet")) == 4
     assert pd.read_parquet(data / "work" / "odds_log.parquet").taken_at.nunique() == 2
+
+
+def test_stale_teams_finds_last_nights_games_missing_from_the_tables():
+    tg, _ = history()
+    known = int(tg.game_id.iloc[0])
+    scores = pd.DataFrame(dict(game_id=[known, 99999], home=list(tg[tg.game_id == known].team[:1]) + ["MTL"],
+                               away=["XXX", "OTT"]))
+    assert C.stale_teams(scores, tg) == {"MTL", "OTT"}
+    assert C.stale_teams(scores.iloc[:0], tg) == set()
+
+
+def test_no_play_when_a_team_played_last_night_and_the_tables_miss_it(data, monkeypatch):
+    # D49: the 5:13 a.m. tables did not yet hold last night's games, so back-to-back teams were priced as rested
+    monkeypatch.setattr(C, "slate", lambda d: slate_df())
+    monkeypatch.setenv("ODDS_API_KEY", "k")
+    monkeypatch.setattr(C, "fetch_odds", lambda key: (_events(), 7))
+    monkeypatch.setattr(C, "last_night", lambda d: pd.DataFrame(dict(game_id=[99999], home=["MTL"], away=["OTT"])))
+    assert C.run("morning", TODAY, now=MORNING) == 0
+    assert len(pd.read_parquet(data / "work" / "bet_log.parquet")) == 0   # the TOR play is held back
+    card = (data / "cards" / f"card_{TODAY}.md").read_text()
+    assert "Last night's games of MTL, OTT are not in the data yet" in card
 
 
 def test_rerun_after_a_start_keeps_started_games(data, monkeypatch):

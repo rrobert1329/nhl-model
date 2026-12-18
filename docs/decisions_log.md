@@ -602,3 +602,20 @@ source and bet rules"); Ryne asked that these be set by data or research.**
   (mean absolute log-odds gap, card minus fresh, bootstrap range entirely above 0 = **the stale tables cost us**);
   (4) the card change rule is unchanged for s_late; a fix for the stale tables is a data bug fix, made with its own
   test, not a model change.
+- **D49 result, 2026-12-18** (study `scripts/studies/clv_diagnosis.py`, 67 games Dec 8-17 with a model price, an open and
+  a later close; 63 opens and 66 closes from Pinnacle). Sanity after the amendment: card price rebuilt within 0.011 on all
+  18 plays. **Test A (primary): b = -0.14 (95% range -0.25 to -0.03) = worse than nothing**: when the model disagrees
+  with Pinnacle's morning price, the close moves a little further away from the model, not toward it (fresh price, report
+  only: -0.13). **Test B: stretch NOT a cause** on the card's price (k 1.08, range 0.97-1.19); on the fresh price (report
+  only) k 1.13 (1.03-1.24). **Test C: carryover not a cause** (r 0.13, range -0.08 to 0.34). **Test D (report only):**
+  mean CLV -2.8% / -3.9% / -5.1% for the small / middle / big gap thirds. **Test E (report only):** favourites 12 plays,
+  6 won, -3.16 units, CLV -3.1%; underdogs 6 plays, 2 won, -1.68 units, CLV -3.0%: no favourite-specific CLV problem.
+  **Test F: not shown** (15 back-to-back games; card 0.197 vs fresh 0.234 log-odds from the close, range of the
+  difference -0.150 to 0.077). **Card change rule: NO** (Test B failed on the card's price), even though s_late 1.0 had
+  lower log loss on outcomes in both checks (2023-24 Dec-Apr -0.0011, 2025-27 holdout Dec-Apr -0.0020); the rule is not
+  loosened after the fact. Exploratory (decides nothing): betting **every** side at the best US price at the open gives
+  CLV -3.4% (134 sides), the same as our plays (-3.2%): the plays do no better than picking sides at random, and the
+  -3% is mostly the US books' margin over Pinnacle's no-vig price. Goalie projections right 93 of 146 (DailyFaceoff
+  unconfirmed 59 of 100, confirmed 18 of 20, fallback 16 of 26). Separate data bug fix (not a model change): the card
+  makes no play on a game whose team's last-night game is missing from the tables (`scripts/card.py`, test added).
+  Report: `docs/clv_diagnosis_report.md`.
