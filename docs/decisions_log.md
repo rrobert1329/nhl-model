@@ -552,3 +552,40 @@ source and bet rules"); Ryne asked that these be set by data or research.**
   check +0.00038 worse-side but inside the bar: **DROPPED**. Grade (1,793 games, D43 shrink on): today's 0.68020, projected
   0.68031, actual 0.68026: no gain. The rule was not loosened after seeing the numbers. Card unchanged. Reports:
   `docs/player_model_report.md`.
+- **D49. 2026-12-18, Ryne - Why is our closing-line value negative? (rules written and committed before any of these
+  numbers was computed).** Known before writing: the 19 logged plays, mean CLV about -3.2% on the 14 with a close, and
+  the model about 6.5 points above Pinnacle's no-vig price on plays (D46 and the coordinator's summary). Nothing below
+  had been run. 14 plays cannot decide anything, so the tests use **every game** the card priced, not only plays.
+  **Data.** Every regular-season game Dec 8-17 with a logged morning goalie projection (goalie_log, 73 games expected).
+  Model price = the card's morning price rebuilt by the card's own code (`price_slate` pricing step, logged starters,
+  only data dated before the game day, 10,000 sims, same seed), as `p_late` (today's model, s_late 1.151) and `p_raw`
+  (same, but no Dec-Apr stretch: s_late 1.0). Sanity check before any test is read: rebuilt `p_late` within 0.02 of
+  `p_model` for the logged plays; if not, stop and report. Market open = fair home chance (card's `fair_and_best`:
+  Pinnacle power no-vig, else median of books) at the first snapshot on or after 10:00 UTC of the game's Central day;
+  close = the last snapshot before the start (as `settle`). Games with no close later than the open are dropped.
+  All slopes on the log-odds scale; 95% ranges by bootstrap over games (2,000 draws, seed 49).
+  **Test A, primary: does the model know something the market does not?** Regress the market's move
+  (close - open) on the model's gap (p_late - open). Slope b = the share of our gap the market moves toward us.
+  b's range entirely above 0 = **model adds information** (and b is the most a blend should weight the model);
+  range covering 0 = **no evidence the model adds anything beyond the morning price**; entirely below 0 = **worse than
+  nothing**. Fewer than 50 games = no verdict.
+  **Test B: is the model too spread out compared with the market (the Dec-Apr stretch lead)?** Regress the model's
+  log-odds about the home rate on the close's (logit p - h, no intercept), once for p_late and once for p_raw. k > 1
+  means the model calls favourites stronger than the market does. **Stretch is a cause** if k for p_late has its range
+  entirely above 1. Report the s that would make k = 1 (information only).
+  **Test C: December carryover.** Per team, form change = this season's xG share to date minus last season's (5-on-5
+  not required; team_games xg_for / (xg_for + xg_against)), game value = home change - away change. Correlate it with
+  the gap (p_late - close). **Carryover is a cause** if r <= -0.25 with the range below 0 (model leans on teams that
+  were better last year than they are now). |r| < 0.15 = not a cause; between = unclear.
+  **Test D, report only: selection.** Mean CLV and mean (close - open) toward our side for every game's model-preferred
+  side, by size of the gap (p_late - open) in thirds. Under "the gap is mostly model error", the biggest-gap third has
+  the worst CLV.
+  **Test E, report only (Ryne's ask): favourites.** The 19 plays split by the bet side's price (favourite vs underdog)
+  and model chance (<45, 45-55, 55-65, 65+%): count, won, units, mean CLV, mean gap. On all games: mean gap (p_late -
+  close, toward the home side) by the market's home chance in bins (<40, 40-50, 50-60, 60+).
+  **Card change rule.** Only one change may be made from this study: s_late 1.151 -> 1.0. It is made only if **all**
+  hold: Test B says the stretch is a cause; k for p_raw is closer to 1 than for p_late; and on outcomes, Dec-Apr games of
+  2023-24 (history file) and of 2025-26 + 2026-27 to date (holdout file) both have log loss with s_late 1.0 not worse
+  than with 1.151 by more than 0.0005 (s_early unchanged). Blending toward the market is not made by this study: D44
+  and the design forbid lines as model inputs, so a blend is a rule change for Ryne to decide; the report gives b.
+  Post-hoc splits that are not listed here are labelled **exploratory** and decide nothing.
