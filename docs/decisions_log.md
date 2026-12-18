@@ -616,6 +616,6 @@ source and bet rules"); Ryne asked that these be set by data or research.**
   loosened after the fact. Exploratory (decides nothing): betting **every** side at the best US price at the open gives
   CLV -3.4% (134 sides), the same as our plays (-3.2%): the plays do no better than picking sides at random, and the
   -3% is mostly the US books' margin over Pinnacle's no-vig price. Goalie projections right 93 of 146 (DailyFaceoff
-  unconfirmed 59 of 100, confirmed 18 of 20, fallback 16 of 26). Separate data bug fix (not a model change): the card
-  makes no play on a game whose team's last-night game is missing from the tables (`scripts/card.py`, test added).
+  unconfirmed 59 of 100, confirmed 18 of 20, fallback 16 of 26). The data bug fix for the missing last-night games is in its
+  own pull request (card change, not a model change).
   Report: `docs/clv_diagnosis_report.md`.

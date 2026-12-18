@@ -20,7 +20,7 @@ Study: `scripts/studies/clv_diagnosis.py`.
 | Heavy favourites (Ryne's ask) | Report only: plays split by favourite and underdog | Favourites: 12 plays, 6 won, -3.16 units, CLV -3.1%. Underdogs: 6 plays, 2 won, -1.68 units, CLV -3.0% | CLV is the same for both. Favourites losing is mostly bad luck on 12 plays. The real problem is CLV across all plays |
 | Blending toward the market | Not a test: the slope above is the most weight a blend should give the model | Below 0 | A blend would give the model about zero weight, so the card would make about no plays. A blend does not fix this |
 
-## A bug we found on the way (fixed in this branch)
+## A bug we found on the way (fixed in a separate pull request)
 
 The 5:13 a.m. card has been pricing with data tables that **don't yet include last night's games**. The data job
 finishes before the card starts, but the source hasn't posted those games by then. So a team on the second night of a
@@ -29,9 +29,8 @@ Dec 13, BUF Dec 15) this put the model 6 to 8 points higher on our side than it 
 
 - Test F (decided before running) did **not** show that this bug moved us further from the close on average (15
   back-to-back games). So it is a real bug, but it is not the main reason CLV is negative.
-- Fix: each morning the card now checks last night's NHL final scores against the data. If a team's game is missing,
-  the card makes no play on that team's game today and says so on the card. A re-run later in the day prices those
-  games. A test covers it, and the whole suite passes (285 tests).
+- Fix (separate pull request): before pricing, the card fills last night's games in from the NHL feed, so every game
+  is priced with the right rest. An afternoon re-check also flags any play whose starting goalie changed.
 
 ## Card change: none to the model
 
