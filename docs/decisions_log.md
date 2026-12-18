@@ -589,3 +589,16 @@ source and bet rules"); Ryne asked that these be set by data or research.**
   than with 1.151 by more than 0.0005 (s_early unchanged). Blending toward the market is not made by this study: D44
   and the design forbid lines as model inputs, so a blend is a rule change for Ryne to decide; the report gives b.
   Post-hoc splits that are not listed here are labelled **exploratory** and decide nothing.
+- D49 amendment, 2026-12-18, written after the sanity check failed and before any Test A-E number was computed: the
+  rebuilt price missed the card by up to 0.08 on 4 of 18 plays (DET Dec 12, LAK Dec 12, CBJ Dec 13, BUF Dec 15), every
+  one a team that played the night before. Rebuilding with the tables cut one day earlier (yesterday's games missing)
+  matches every play from Dec 9 on within 0.012; Dec 8 (card run at 19:48 UTC, by hand) matches the full tables. So
+  **the 5:13 a.m. card has been pricing with tables that do not yet hold last night's games** (the data job finishes
+  before the card starts, so the source had not posted them yet): a team on a back-to-back is priced as rested, its
+  last result is missing, and the goalie fallback cannot see who started last night. Changes to the plan: (1) "the
+  card's price" in Tests A-E = the rebuild with the one-day lag for Dec 9-17 (as the card saw it) and full tables for
+  Dec 8; (2) every test is also reported on the full-table price ("fresh"), report only; (3) new **Test F**: on games
+  where either team played the day before, is the fresh price closer to the Pinnacle close than the card's price
+  (mean absolute log-odds gap, card minus fresh, bootstrap range entirely above 0 = **the stale tables cost us**);
+  (4) the card change rule is unchanged for s_late; a fix for the stale tables is a data bug fix, made with its own
+  test, not a model change.
