@@ -467,3 +467,14 @@ source and bet rules"); Ryne asked that these be set by data or research.**
   risk is a staking question, not a play-count one. Every play that clears its bar is logged. While paper logging,
   every play is a flat 1-unit bet (Ryne); quarter Kelly stays in the bet log for comparison only. Real-money
   staking is decided again when the go-live test is passed.
+- **D45. 2026-12-18, Ryne - Calibration check before any favourite shrink (written before outcomes were looked at).**
+  Question: when the model says 60%, does that side win about 60% of the time? Data: `holdout_predictions.parquet`
+  (2025-26 and 2026-27 to date, the honest out-of-sample games) joined to final scores; the 2015-2024 history file is
+  shown separately because the model was tuned on it. Method: take each game's favourite (the side the model gives
+  more than 50%), bin its win chance into 50-55, 55-60, 60-65, 65-70, 70-75 and 75+ percent, and compare the average
+  predicted chance with the real win rate (overtime and shootout wins count as wins). Rule: a bin is **off** if the gap
+  is more than 2 standard errors; the model is **overconfident** if the slope from a logistic fit of results on the
+  model's log-odds is below 0.85 (95% range entirely below 1), **underconfident** if above 1.15 (range entirely above 1),
+  otherwise **calibrated**. Only an overconfident result opens a shrink study (where it starts and how hard); a
+  calibrated or underconfident result means the big edges on the card come from somewhere else (book prices, goalie
+  switch pricing) and the shrink is NOT added. Betting lines are not used here.
