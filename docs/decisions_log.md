@@ -595,3 +595,10 @@ with "400 Bad Request" (the query spelling it would not accept). No model number
 list is now asked for in the spellings nhl.com itself uses (spaces as %20, a sort order, the seasonId range form);
 if all fail, the run prints the reply and goes on, and the NHL player page fills the gap one player at a time, with
 retries and a 1-second gap. The 90% birth-date rule and everything else in D49 are unchanged.
+
+### D49 result (2026-12-19)
+
+Run 50411956624. Best projected-lineup setting K 500, w0 0.25, k 10: tuning gain +0.00010 (needed 0.0005), check
+-0.00023 (better). Keep rule: **dropped**. Graded once on 2025-26 and 2026-27 to date (1793 games, D43 shrink):
+0.67995 vs today's model 0.68020. Card switch rule: **do not switch**. Player weights stay off (player_w = 0).
+Report: `docs/player_projections_report.md`.
