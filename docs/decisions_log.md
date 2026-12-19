@@ -467,3 +467,138 @@ source and bet rules"); Ryne asked that these be set by data or research.**
   risk is a staking question, not a play-count one. Every play that clears its bar is logged. While paper logging,
   every play is a flat 1-unit bet (Ryne); quarter Kelly stays in the bet log for comparison only. Real-money
   staking is decided again when the go-live test is passed.
+- **D45. 2026-12-18, Ryne - Calibration check before any favourite shrink (written before outcomes were looked at).**
+  Question: when the model says 60%, does that side win about 60% of the time? Data: `holdout_predictions.parquet`
+  (2025-26 and 2026-27 to date, the honest out-of-sample games) joined to final scores; the 2015-2024 history file is
+  shown separately because the model was tuned on it. Method: take each game's favourite (the side the model gives
+  more than 50%), bin its win chance into 50-55, 55-60, 60-65, 65-70, 70-75 and 75+ percent, and compare the average
+  predicted chance with the real win rate (overtime and shootout wins count as wins). Rule: a bin is **off** if the gap
+  is more than 2 standard errors; the model is **overconfident** if the slope from a logistic fit of results on the
+  model's log-odds is below 0.85 (95% range entirely below 1), **underconfident** if above 1.15 (range entirely above 1),
+  otherwise **calibrated**. Only an overconfident result opens a shrink study (where it starts and how hard); a
+  calibrated or underconfident result means the big edges on the card come from somewhere else (book prices, goalie
+  switch pricing) and the shrink is NOT added. Betting lines are not used here.
+- **D45 result, 2026-12-18** (ad hoc check on the Drive holdout file and results history; games through 2026-12-06, no code
+  committed). Out-of-sample 1,787 games: slope 0.78 (95% range 0.56-0.99) = **overconfident by the D45 rule**, but only
+  just. Favourites the model gives 55-60% won 52.2% (-2.5 standard errors); 60-65% won 59.6% (pred 62.2%); 65-70% won
+  61.7% (pred 67.1%); 70-75% won 77.6% (pred 72.5%); 75+ won 66.7% of 39 (pred 78%). Split by season: 2025-26 slope 0.59
+  (0.33-0.85, clearly overconfident); 2026-27 to date slope 1.21 (0.80-1.62, fine, 475 games). History 2015-2024 (tuned
+  on, so not a fair test): slope 1.00, every bin within 1.3 standard errors. Reading: the problem lives in one season,
+  not in the heavy-favourite tail (the 75+ bin has only 39 games). A shrink is NOT added yet; next step is the
+  where-and-how-hard study on heavy favourites with the 2026-27 games added as they finish, rule written first.
+- **D46. 2026-12-18, Ryne - Does a lineup change explain why the market moves away from us? (rule written before any
+  lineup data was pulled or compared).** Why: the engine rates teams, not skaters, so it cannot see injuries or
+  scratches (D45 audit). Data limit: the card saved only DailyFaceoff's starting-goalie page, so no lineup was stored at
+  bet time. So lineups are rebuilt after the fact from the NHL box scores (who dressed, ice time).
+  **Absence load** for a team in a game = the share of its usual top-10 skaters' ice time that did not dress: usual =
+  the 6 forwards and 4 defencemen with the most total ice time in that team's previous 10 games; each one's weight is
+  their share of those ten players' total ice time; load = sum of the weights of those who did not dress.
+  **Primary test (all games with a morning and a close snapshot in our odds log, Dec 8-16, expected 80+):** correlate
+  (home load - away load) with the move in Pinnacle's no-vig home chance from the first snapshot of the day to the last
+  snapshot before the start (Pearson r, 95% range by Fisher z). **Worth building a lineup adjustment:** r <= -0.25 with
+  the 95% range below 0 (more home absences, home chance falls). **Not worth it now:** |r| < 0.15, or fewer than 60
+  games. In between: keep logging and rerun in four weeks. **Secondary, report only (cannot decide anything, about 15
+  plays):** average closing-line value for plays where our side had load above 0.05 versus the rest. Known limit: an
+  absence known before the morning snapshot is already in that price, so it adds noise and makes the test conservative.
+- **D46 result, 2026-12-18 (ad hoc check, no code committed; box scores from the NHL feed, odds log from Drive).**
+  Primary test: 65 games (Dec 8-16) had two or more odds snapshots and a box-score lineup. r = -0.47, 95% range
+  -0.64 to -0.25 (rule: worth building if r <= -0.25 and the range is below 0) = **PASS, worth building**. Size: each
+  0.10 of extra home absence load (about one top-six forward or top-four defenceman) moved Pinnacle's home chance down
+  about 1.5 points on average. Robustness (looked at after the main result, not a decision): Pinnacle at both ends only
+  (35 games) r = -0.38 (-0.64 to -0.06); first price from the median of books (30 games) r = -0.53; dropping the three
+  biggest absences r = -0.43. Caveats: 16 of the 81 games with two snapshots did not match a box score and were not
+  chased; average gap between snapshots was 21 hours, so the move holds all news, not only lineups; 30 of the 65 starts
+  came from the median of books because Pinnacle was missing that morning. Secondary (report only, 14 plays with a
+  close): only 3 plays had our own side missing a top player (mean closing-line value -4.7%) against 11 without
+  (-2.7%), so lineup news explains at most a small part of our negative closing-line value so far.
+- **D47. 2026-12-18, Ryne - Player-based model: what counts as a pass (written before any backtest number was looked at).**
+  Design: `docs/superpowers/specs/2026-12-18-player-model-design.md`. Ryne's choices: if it passes, the card switches to
+  it (on the branch, not merged to main); same bar as before; 2015 to now; report both lineup versions.
+  **What is compared:** the same engine with and without the new layers, same inputs (starters from box scores for both),
+  all other settings fixed at `ratings.json`, log loss from the quick analytic win chance (as in D25/D40).
+  **Searches (tuning seasons 2015-2022 only):** Layer 1 over K in {300, 900, 2700} minutes and lambda in {0, .25, .5, .75, 1};
+  then Layer 2 on top of the kept Layer 1 over beta in {0, .5, 1, 2}, once for actual lineups and once for projected.
+  Best = lowest tuning log loss. **Keep rule (D25, unchanged):** a layer is kept if it lowers tuning log loss by at least
+  0.0005 AND does not raise log loss on the check seasons (2023-2024) by more than 0.0005, each against the model without that layer.
+  **Report only (decides nothing):** log loss and calibration slope by Oct-Nov vs Dec-Apr, and by first 40 games of a season.
+  **Final grade (once, after the keep decisions):** 2025-26 and 2026-27 to date, with the D43 shrink applied to both
+  models alike. **Card switch rule:** Layer 1 kept AND graded log loss not worse than today's model by more than 0.0005.
+  Layer 2 is never switched into the card (no live lineup feed); its result is reported either way. If nothing is
+  kept, the card stays as it is and the report says so. Nothing is re-fitted after the grade.
+- D47 amendment, 2026-12-18, before any backtest was run: the rule did not say what Layer 2 uses if Layer 1 is not kept.
+  Then Layer 2 runs with lambda = 0 and K = 900 (the middle value). If Layer 1 is kept, Layer 2 uses Layer 1's winning K and lambda.
+  Seasons whose box scores are missing for a game get lineup difference 0 for that game and the count is reported.
+- **D47 result, 2026-12-18** (study `scripts/studies/player_model.py`, 6 minutes, all 14,062 box scores 2015-2026 and MoneyPuck
+  skater files 2008-2026). Today's model reproduced the D43 tuning number (0.66541 vs 0.66539). **Layer 1 (roster-based
+  season start): DROPPED**: best was K 300, lambda 0.25, tuning 0.66551 vs 0.66541 (worse by 0.0001); more roster weight
+  only hurt (lambda 1: 0.6671 to 0.6687). **Layer 2 (lineup value from player ratings): DROPPED** both ways: actual lineups
+  worse at every beta (0.66583 to 0.66779); projected lineups best beta 1: tuning +0.00011 (bar 0.0005), check +0.00061.
+  Grade (1,793 games, D43 shrink on): today's 0.68020, layer 1 identical (off), projected lineups 0.67964, actual 0.68123.
+  **Card switch: NO, the card stays as it is.** Why the actual-lineup version fails (found by a sanity check after the
+  run, not tuned on): player value treats a replacement as league average, so a missing below-average depth skater looks
+  like an improvement (correlation of lineup difference with home goal margin -0.058, wrong sign), while a rating-free
+  share of a team's usual top-10 ice time that is missing has the right sign (-0.061; home depleted 0.06 goal margin,
+  away depleted 0.46, neither 0.25).
+- **D48. 2026-12-18 - Follow-up, EXPLORATORY, not part of D47 (written before this variant was run).** Disclosure: the
+  direction of the rating-free absence measure over all of 2015-2024 was seen in the sanity check above; the size of any
+  gain in log loss was not. Variant: `c = -load`, load = share (weighted by ice time) of the team's usual top-10 skaters
+  (previous 10 games, as in D46) who are not in the lineup, tonight's (actual) or last game's (projected). Layer 1 off.
+  beta in {0.1, 0.2, 0.4, 0.8} (smaller than D47's because load is already 0 to 0.2; D46 put 0.10 of load at about 1.5
+  points of win chance). Same keep rule (tuning gain >= 0.0005 and check not worse by more than 0.0005, each vs beta 0),
+  tuning 2015-2022, check 2023-2024, then the same grade on 2025-26 and 2026-27 to date with the D43 shrink on both.
+  Whatever the result, it does not change the card (no live lineup feed); a kept result only says a lineup feed is worth building.
+- **D48 result, 2026-12-18 (exploratory).** Absence load, actual lineups: best beta 0.2, tuning gain +0.00047 (bar 0.0005,
+  missed by 0.00003), check change -0.00060 (better): **DROPPED by the rule**. Projected lineups: beta 0.2, tuning +0.00027,
+  check +0.00038 worse-side but inside the bar: **DROPPED**. Grade (1,793 games, D43 shrink on): today's 0.68020, projected
+  0.68031, actual 0.68026: no gain. The rule was not loosened after seeing the numbers. Card unchanged. Reports:
+  `docs/player_model_report.md`.
+- **D49. 2026-12-18, Ryne - Player model, second try: better player projections (written before any code was run or
+  any number seen).** Why: D47 rated each skater once (5-on-5 only, three seasons, rookies = average) and did not beat
+  team carryover; Ryne thinks better projections can. Design: `docs/superpowers/specs/2026-12-18-player-projections-v2.md`.
+  **Projection for each skater going into a season** (MoneyPuck season files, seasons before it only):
+  per situation (5-on-5, power play 5-on-4, penalty kill 4-on-5) an attack ratio and a defence ratio (on-ice expected
+  goals for / against versus the league, in logs), four seasons weighted 1, 0.6, 0.36, 0.22; each past season first
+  moved by an **aging curve** (yearly change by age, a weighted quadratic fitted on 5-on-5 pairs of seasons that both end
+  by 2022, both seasons 200+ minutes); then **shrunk by minutes** toward a **newcomer prior** (minutes-weighted average
+  of skaters with under 100 minutes of history, by forward/defence, seasons 2011-2022), K = searched for 5-on-5,
+  K/3 for power play and penalty kill. **Finishing**: goals minus expected goals per expected goal, shrunk by 60
+  expected goals of "average". A skater with no history gets the newcomer prior (not league average).
+  **Team rate for a game**: tonight's skaters weighted by expected ice time (their average over their last 10 games for
+  the team; none yet = median of their position in that lineup), split into situations by their past share of ice time
+  in each (shrunk toward the position average with 300 minutes). Situations are weighted by the league's share of
+  on-ice expected goals in each; the rest of the game counts as average. Attack also gets the lineup's finishing lift.
+  **Lineups**: *projected* = the team's previous game this season (season opener: its own lineup, rosters are public);
+  *actual* = who dressed. Projected is the honest, usable one and decides; actual is report only.
+  **Into the goal model**: each team's attack and defence index = team rating^(1-w) x player rate^w, with
+  w = w0 x k / (k + games played this season) (k = 0 means w0 all season). Goalie, home ice and rest unchanged.
+  **Search (tuning 2015-2022)**: K in {500, 1500} minutes, w0 in {0.25, 0.5, 0.75, 1}, k in {0, 10, 30}; w0 = 0 is
+  today's model. **Keep rule (D25, unchanged)**: best projected setting lowers tuning log loss by at least 0.0005 AND
+  check seasons 2023-2024 are not worse by more than 0.0005, both against today's model. **Grade (once, nothing re-fitted
+  after)**: 2025-26 and 2026-27 to the last saved result, D43 shrink on both. **Card switch**: kept AND graded log loss
+  not worse than today's by more than 0.0005; the card would then use the projected lineup (needs the previous game's
+  box score fetched each morning, built only after a pass). Report only: actual lineups, Oct-Nov vs Dec-Apr, calibration
+  slope. If the player-bio file (birth dates) cannot be downloaded the study stops; it does not run without aging.
+- D49 amendment, 2026-12-18, before any number was seen (the first run stopped while loading data): moneypuck.com
+  answers scripts with a "data license" page instead of the file. Skater data now comes from MoneyPuck's download host
+  (the skater twin of the goalie files the daily job already uses, game-by-game, summed to season totals per situation),
+  and birth dates come from the NHL's player pages instead of MoneyPuck's bio file. Rule otherwise unchanged: if under
+  90% of skaters have a birth date, the study stops.
+- D49 amendment 2, 2026-12-18, before any number was seen (the second run stopped at the birth-date check, as the rule
+  says): the NHL feed turned away most of the thousands of one-player requests. Birth dates now come first from the
+  NHL stats site's season skater lists (one request per season), then the player page for the few left; box scores
+  are fetched more gently and failures retried one at a time. The 90% stop rule is unchanged.
+
+### D49 amendment 3 (2026-12-18, before any result was seen)
+
+The third run fetched every box score, then stopped when the NHL stats site answered the first season's skater list
+with "400 Bad Request" (the query spelling it would not accept). No model numbers were computed. Change: each season's
+list is now asked for in the spellings nhl.com itself uses (spaces as %20, a sort order, the seasonId range form);
+if all fail, the run prints the reply and goes on, and the NHL player page fills the gap one player at a time, with
+retries and a 1-second gap. The 90% birth-date rule and everything else in D49 are unchanged.
+
+### D49 result (2026-12-19)
+
+Run 50411956624. Best projected-lineup setting K 500, w0 0.25, k 10: tuning gain +0.00010 (needed 0.0005), check
+-0.00023 (better). Keep rule: **dropped**. Graded once on 2025-26 and 2026-27 to date (1793 games, D43 shrink):
+0.67995 vs today's model 0.68020. Card switch rule: **do not switch**. Player weights stay off (player_w = 0).
+Report: `docs/player_projections_report.md`.
