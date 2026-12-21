@@ -48,7 +48,8 @@ Actions; same values as `cbb-model`'s, except the folder id): `RCLONE_CONFIG_GDR
 `RCLONE_CONFIG_GDRIVE_CLIENT_SECRET`, and `RCLONE_CONFIG_GDRIVE_ROOT_FOLDER_ID` (the id of the new `NHL_Data` folder).
 
 - **card**: started each morning by the Claude scheduled task "NHL morning card" (5:13 a.m. Central, right after it starts daily-data; GitHub's own schedule runs hours late, D44): runs `python -m scripts.card morning`, pushes the card and logs to Drive. Run by hand with a `date` to re-price after a goalie change.
-- **close**: started by the Claude scheduled task "NHL closing-line snapshots" at 4:43, 6:43 and 8:43 p.m. Central: pulls the logs and tables, runs `python -m scripts.card close` (odds snapshot), then `python -m scripts.card recheck` (flags plays whose starting goalie changed since the morning; `cards/recheck_<date>.md`).
+- **close**: started by the Claude scheduled task "NHL closing-line snapshots" at 4:43, 6:43 and 8:43 p.m. Central: pulls only the odds log, runs `python -m scripts.card close`, saving an odds snapshot.
+- **goalie-watch**: started by the Claude scheduled task "NHL goalie watch" every 30 minutes, 10:08 a.m. to 8:38 p.m. Central (D50): runs `python -m scripts.card recheck` (flags plays whose starting goalie changed since the morning, `cards/recheck_<date>.md`; logs each play's goalie at close). The task sends any `ALERT:` line in the job log to Ryne's phone through the Claude app.
 
 Both use `ODDS_API_KEY` (repo secret) and share one concurrency group so they never write the logs together.
 

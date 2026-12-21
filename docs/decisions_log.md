@@ -477,3 +477,18 @@ source and bet rules"); Ryne asked that these be set by data or research.**
   starter changed writes the new model chance and EV at the logged price (`recheck_note` in the bet log,
   `cards/recheck_<date>.md`). The logged play, its CLV and the morning goalie log are never rewritten. The model is
   unchanged.
+- D50, 2026-12-21, Ryne (goalie-change alerts; written before any alert was sent): "I need a push notification to my
+  phone if the goalie assignments are different from what we projected and if it will negatively affect a bet. If I
+  bet against a goalie that wasn't projected that is ok, but if I bet on a projected goalie and the backup is playing,
+  I will cash that bet out." Rule: (1) the goalie re-check moves out of the close job into its own `goalie-watch`
+  job, started every 30 minutes from 10:08 a.m. to 8:38 p.m. Central by the Claude scheduled task "NHL goalie watch",
+  so games before the first close snapshot (afternoon starts) are covered too. (2) For each open play in a game that
+  has not started whose projected starter (either team) differs from the morning card, the play is re-priced at its
+  logged price. An alert is sent when the new model chance for our side is lower than the logged one: our team's
+  starter out for a weaker goalie alerts; the other team's starter out does not. One alert per play per goalie state
+  (who starts, confirmed or not), so an unconfirmed change and its later confirmation can each alert once. Alerts go
+  through the Claude app (Ryne, 2026-12-21: "Just alert through the claude app"): the job prints `ALERT:` lines and
+  the scheduled task posts them with a phone push. (3) Goalie state at close: every check writes each open play's own
+  and opposing goalie, whether its own is confirmed and when it was checked (`goalie_close`, `opp_goalie_close`,
+  `goalie_close_confirmed`, `goalie_checked_at` in the bet log); the last check before the start is the close state.
+  The logged play, its CLV and the morning goalie log are never rewritten. The model is unchanged.
