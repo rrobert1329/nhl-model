@@ -424,6 +424,56 @@ def test_recheck_with_no_changes_says_so(data, monkeypatch):
     assert pd.read_parquet(data / "work" / "bet_log.parquet").recheck_note.fillna("").eq("").all()
 
 
+def _recheck_with(data, monkeypatch, team, p_home, now="2026-12-08T22:45:00Z"):
+    """Morning card (one TOR play, game 9001), then a re-check where `team`'s starter changed and the model gives
+    the home side p_home. Returns (bet log after, printed output)."""
+    morning = pd.read_parquet(data / "work" / "goalie_log.parquet").drop(columns="date")
+    new = morning.copy()
+    new.loc[new.team == team, ["goalie_id", "source", "confirmed"]] = [99, "dailyfaceoff", True]
+    monkeypatch.setattr(C, "project", _dfo(new))
+    monkeypatch.setattr(C, "price_slate", lambda games, *a, **k: games[["game_id"]].assign(p_home=p_home))
+    assert C.run("recheck", TODAY, now=pd.Timestamp(now)) == 0
+    return pd.read_parquet(data / "work" / "bet_log.parquet"), (data / "cards" / f"recheck_{TODAY}.md").read_text()
+
+
+@pytest.fixture
+def one_play(data, monkeypatch):
+    monkeypatch.setattr(C, "slate", lambda d: slate_df())
+    monkeypatch.setenv("ODDS_API_KEY", "k")
+    monkeypatch.setattr(C, "fetch_odds", lambda key: (_events(), 7))
+    assert C.run("morning", TODAY, now=MORNING) == 0
+    play = pd.read_parquet(data / "work" / "bet_log.parquet").iloc[0]
+    assert (play.team, play.side) == ("TOR", "home")
+    return play
+
+
+def test_alert_when_our_teams_starter_is_replaced_and_it_hurts(data, monkeypatch, one_play):
+    log, rc = _recheck_with(data, monkeypatch, "TOR", one_play.p_model - 0.10)
+    assert "ALERT:" in rc and "your TOR bet" in rc and "cashing out" in rc
+    assert log.alert_sent.iloc[0] == "TOR=99/True"
+    # the same goalie state never alerts twice
+    _, rc2 = _recheck_with(data, monkeypatch, "TOR", one_play.p_model - 0.10)
+    assert "ALERT:" not in rc2 and "changed" in rc2
+
+
+def test_no_alert_when_the_change_helps_our_bet(data, monkeypatch, one_play):
+    # D50 (Ryne): the other team's starter sitting is fine; only a change that lowers our side's chance alerts
+    log, rc = _recheck_with(data, monkeypatch, "MTL", one_play.p_model + 0.10)
+    assert "ALERT:" not in rc and "MTL goalie changed" in log.recheck_note.iloc[0]
+    assert pd.isna(log.alert_sent.iloc[0])
+
+
+def test_recheck_logs_goalie_state_at_close_for_every_open_play(data, monkeypatch, one_play):
+    log, _ = _recheck_with(data, monkeypatch, "BOS", 0.5)            # TOR game unchanged: no repricing needed
+    r = log.iloc[0]
+    am = pd.read_parquet(data / "work" / "goalie_log.parquet").set_index("team").goalie_id
+    assert r.goalie_close == am["TOR"] and r.opp_goalie_close == am["MTL"] and r.goalie_close_confirmed == False  # noqa: E712
+    assert r.goalie_checked_at.startswith("2026-12-08T22:45")
+    # after puck drop the close state is frozen
+    log2, _ = _recheck_with(data, monkeypatch, "TOR", 0.1, now="2026-12-09T00:30:00Z")
+    assert log2.goalie_close.iloc[0] == am["TOR"] and "ALERT" not in (log2.alert_sent.fillna("").iloc[0])
+
+
 def test_rerun_after_a_start_keeps_started_games(data, monkeypatch):
     monkeypatch.setattr(C, "slate", lambda d: slate_df())
     monkeypatch.setenv("ODDS_API_KEY", "k")

@@ -1,7 +1,7 @@
 """The daily card (D44). `morning`: settle yesterday's open plays, score yesterday's goalie projections, then
 price tonight's games, take an odds snapshot, pick the plays and write cards/card_<date>.md. `close`: only add an
-odds snapshot to work/odds_log.parquet (a game's closing line = the last snapshot before it starts).
-Usage: python -m scripts.card morning|close [--date YYYY-MM-DD]   (date defaults to today in Central time)
+odds snapshot to work/odds_log.parquet (a game's closing line = the last snapshot before it starts). `recheck`: the goalie watch (D50): flag plays whose starting goalie changed and print ALERT lines.
+Usage: python -m scripts.card morning|recheck|close [--date YYYY-MM-DD]   (date defaults to today in Central time)
 Exit 1 if today's data report says BLOCK (no card is written).
 """
 import argparse
@@ -24,6 +24,9 @@ from nhl.teams import UnknownTeam, normalize_column
 
 CT = ZoneInfo("America/Chicago")
 N_SIMS = 10_000
+# per-play goalie columns the re-check keeps up to date (D50); the last check before the start is the close state
+WATCH_COLS = ["recheck_note", "goalie_close", "goalie_close_confirmed", "opp_goalie_close", "goalie_checked_at",
+              "alert_sent"]
 
 
 def load_models():
@@ -326,8 +329,10 @@ def close(day) -> int:
 
 
 def recheck(day, now=None) -> int:
-    """Afternoon goalie re-check (D49 follow-up): compare today's projected starters with the morning card's, flag
-    each open play in a game whose starter changed and show its new price. The logged play and the morning goalie log
+    """Goalie re-check (D44 amendment 4, D50), run by the goalie-watch job: compare today's projected starters with
+    the morning card's, record each open play's goalies (the last check before the start = the state at close), flag
+    each open play in a game whose starter changed, show its new price, and print an ALERT line when the change
+    lowers our side's chance. The logged play and the morning goalie log
     are never rewritten (the goalie log is scored against the real starters). Writes cards/recheck_<day>.md."""
     now = pd.Timestamp.now("UTC") if now is None else pd.Timestamp(now)
     out = settings.DATA_DIR / "cards"
@@ -355,29 +360,47 @@ def recheck(day, now=None) -> int:
     lines.append("")
     if not changed:
         lines.append("No projected starter changed since the morning card.")
-    if log is not None and "recheck_note" not in log:
-        log["recheck_note"] = None
-    todays = log[(pd.to_datetime(log.date).dt.date == day) & (log.result == "open") & log.game_id.isin(changed)] \
-        if log is not None else []
-    if len(todays):
+    alerts = []
+    if log is not None:
+        for c in WATCH_COLS:
+            log[c] = log[c].astype(object) if c in log else None
+        live = (pd.to_datetime(log.date).dt.date == day) & (log.result == "open") & log.game_id.isin(games.game_id)
+        st = {(g, t): (i, c) for g, t, i, c in zip(now_st.game_id, now_st.team, now_st.goalie_id, now_st.confirmed)}
+        checked = now.isoformat()
+        for i, r in log[live].iterrows():  # goalie state at the last check before the start = the state at close
+            opp = r.away if r.side == "home" else r.home
+            (g_id, g_conf), (o_id, _) = st.get((r.game_id, r.team), (None, None)), st.get((r.game_id, opp), (None, None))
+            log.loc[i, ["goalie_close", "goalie_close_confirmed", "opp_goalie_close", "goalie_checked_at"]] = \
+                [_norm_id(g_id), None if g_conf is None else bool(g_conf), _norm_id(o_id), checked]
+        todays = log[live & log.game_id.isin(changed)]
+    if log is not None and len(todays):
         params, sim = load_models()
         priced = price_slate(games[games.game_id.isin(changed)], now_st[now_st.game_id.isin(changed)], (tg, gg),
                              params, sim, N_SIMS, extra_games=extra_tg).set_index("game_id")
         lines += ["## Plays in games whose starter changed", ""]
-        log["recheck_note"] = log.recheck_note.astype(object)
         for i, r in todays.iterrows():
             ph = priced.loc[r.game_id, "p_home"]
             p_new = ph if r.side == "home" else 1 - ph
             ev_new = p_new * r.decimal - 1
+            ch = cmp[(cmp.game_id == r.game_id) & cmp.changed]
             who = "; ".join(f"{c.team} goalie changed: {nm(c.goalie_id_am)} -> {nm(c.goalie_id_now)}"
-                            for c in cmp[(cmp.game_id == r.game_id) & cmp.changed].itertuples())
+                            f" ({'confirmed' if c.confirmed_now else 'not confirmed yet'})" for c in ch.itertuples())
             note = (f"{who}. Model {r.p_model:.1%} -> {p_new:.1%}, EV {r.ev:+.1%} -> {ev_new:+.1%} at "
                     f"{_am(r.american)} ({'still clears' if ev_new >= r.bar else 'now below'} the {r.bar:.0%} bar)")
             log.loc[i, "recheck_note"] = note
             lines.append(f"- {r.team} ({r.away} @ {r.home}): {note}.")
+            # D50: alert only when the change makes our side less likely to win, once per goalie state
+            key = ";".join(f"{c.team}={_norm_id(c.goalie_id_now)}/{bool(c.confirmed_now)}" for c in ch.itertuples())
+            if p_new < r.p_model and log.loc[i, "alert_sent"] != key:
+                start = pd.Timestamp(r.commence_utc).tz_convert(CT) if pd.notna(r.commence_utc) else None
+                alerts.append(f"ALERT: NHL goalie change hurts your {r.team} bet ({r.away} @ {r.home}"
+                              f"{start.strftime(', %-I:%M %p CT') if start is not None else ''}). {who}. "
+                              f"Model {r.p_model:.0%} -> {p_new:.0%}, EV {r.ev:+.0%} -> {ev_new:+.0%}. "
+                              "Consider cashing out.")
+                log.loc[i, "alert_sent"] = key
     if log is not None:
         _write(log, "bet_log.parquet")
-    lines += [""] + [f"WARN: {w}" for w in warns]
+    lines += [""] + alerts + [f"WARN: {w}" for w in warns]
     (out / f"recheck_{day}.md").write_text("\n".join(lines))
     print("\n".join(lines))
     return 0

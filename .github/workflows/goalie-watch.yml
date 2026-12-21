@@ -1,0 +1,35 @@
+# Goalie watch (D50): re-reads DailyFaceoff, compares each team's starter with the morning card's, keeps each open
+# play's goalie state up to date (the last check before puck drop = the state at close), and prints an "ALERT:" line
+# when a change lowers the chance of a play we hold. Started every 30 minutes from 10:08 a.m. to 8:38 p.m. Central by
+# the Claude scheduled task "NHL goalie watch", which reads the ALERT lines and sends them to Ryne's phone.
+name: goalie-watch
+on:
+  workflow_dispatch:
+concurrency: {group: card, cancel-in-progress: false}  # writes the bet log, so never at the same time as the card
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      NHL_DATA_DIR: ${{ github.workspace }}/data
+      RCLONE_CONFIG_GDRIVE_TYPE: ${{ secrets.RCLONE_CONFIG_GDRIVE_TYPE }}
+      RCLONE_CONFIG_GDRIVE_SCOPE: ${{ secrets.RCLONE_CONFIG_GDRIVE_SCOPE }}
+      RCLONE_CONFIG_GDRIVE_ROOT_FOLDER_ID: ${{ secrets.RCLONE_CONFIG_GDRIVE_ROOT_FOLDER_ID }}
+      RCLONE_CONFIG_GDRIVE_TOKEN: ${{ secrets.RCLONE_CONFIG_GDRIVE_TOKEN }}
+      RCLONE_CONFIG_GDRIVE_CLIENT_ID: ${{ secrets.RCLONE_CONFIG_GDRIVE_CLIENT_ID }}
+      RCLONE_CONFIG_GDRIVE_CLIENT_SECRET: ${{ secrets.RCLONE_CONFIG_GDRIVE_CLIENT_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12", cache: pip}
+      - run: pip install -r requirements.txt
+      - name: Install rclone
+        run: |
+          T=$(mktemp -d); curl -sSfL -o "$T/r.zip" https://github.com/rclone/rclone/releases/download/v1.68.2/rclone-v1.68.2-linux-amd64.zip
+          unzip -q "$T/r.zip" -d "$T" && sudo install -m 755 "$T"/rclone-*/rclone /usr/local/bin/rclone
+      - name: Pull the bet and goalie logs and the tables from Drive
+        run: scripts/drive_sync.sh pull-watch
+      - name: Goalie re-check (prints ALERT lines)
+        run: python -m scripts.card recheck
+      - name: Push the bet log and re-check card to Drive
+        run: scripts/drive_sync.sh push-watch
