@@ -59,3 +59,17 @@ def test_card_workflows():
     close_part = sync[sync.index("  pull-close)"):sync.index("  *)")]
     assert "pull work --include odds_log.parquet" in close_part
     assert "push work --include odds_log.parquet" in close_part and "pull reports" not in close_part
+    assert "recheck" not in load("close.yml")["jobs"]["close"]["steps"].__repr__()  # the goalie watch owns it (D50)
+
+
+def test_goalie_watch_workflow():
+    wf = load("goalie-watch.yml")
+    assert "schedule" not in wf["on"] and "workflow_dispatch" in wf["on"]  # started by a Claude scheduled task
+    assert wf["concurrency"] == {"group": "card", "cancel-in-progress": False}  # it writes the bet log
+    runs = [s.get("run", "") for s in wf["jobs"]["watch"]["steps"]]
+    assert runs.index("scripts/drive_sync.sh pull-watch") < runs.index("python -m scripts.card recheck") \
+        < runs.index("scripts/drive_sync.sh push-watch")
+    assert "ODDS_API_KEY" not in (WF / "goalie-watch.yml").read_text()  # never spends odds credits
+    sync = (WF.parents[1] / "scripts" / "drive_sync.sh").read_text()
+    part = sync[sync.index("  pull-watch)"):sync.index("  *)")]
+    assert "bet_log.parquet" in part and "goalie_log.parquet" in part and "recheck_" in part

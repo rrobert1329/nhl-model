@@ -89,13 +89,15 @@ def _p_home(rows, team_games, goalie_games, params, sim, n_sims, seed):
     return shrink_probs(r.p_home_win, rows.game_date, sim)  # D43 shrink, once
 
 
-def price_slate(slate, starters, inputs, params, sim, n_sims=10_000, seed=SEED) -> pd.DataFrame:
+def price_slate(slate, starters, inputs, params, sim, n_sims=10_000, seed=SEED, extra_games=None) -> pd.DataFrame:
     """Home-win chance per game: projected goalies (n_sims), and with each side's other goalie (4,000 sims).
-    inputs = (team_games, goalie_games); only rows dated before the slate day are used."""
+    inputs = (team_games, goalie_games); only rows dated before the slate day are used. extra_games = last night's
+    games not in team_games yet (from the NHL feed, no xG): used for rest, travel and last game only, never ratings."""
     tg, gg = inputs
     day = pd.Timestamp(slate.game_date.iloc[0])
     tg, gg = tg[pd.to_datetime(tg.game_date) < day], gg[pd.to_datetime(gg.game_date) < day]
-    rows = today_rows(slate, starters, tg)
+    rows = today_rows(slate, starters, tg if extra_games is None or extra_games.empty
+                      else pd.concat([tg, extra_games[~extra_games.game_id.isin(tg.game_id)]], ignore_index=True))
     # a goalie the engine has never seen in a regular-season game counts as average (as in score_holdout)
     known = {_norm_id(x) for x in gg.goalie_id[~gg.game_id.isin(tg.game_id[tg.playoff.astype(bool)])].dropna()}
     for s in ("home", "away"):

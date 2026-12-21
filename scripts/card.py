@@ -1,7 +1,7 @@
 """The daily card (D44). `morning`: settle yesterday's open plays, score yesterday's goalie projections, then
 price tonight's games, take an odds snapshot, pick the plays and write cards/card_<date>.md. `close`: only add an
-odds snapshot to work/odds_log.parquet (a game's closing line = the last snapshot before it starts).
-Usage: python -m scripts.card morning|close [--date YYYY-MM-DD]   (date defaults to today in Central time)
+odds snapshot to work/odds_log.parquet (a game's closing line = the last snapshot before it starts). `recheck`: the goalie watch (D50): flag plays whose starting goalie changed and print ALERT lines.
+Usage: python -m scripts.card morning|recheck|close [--date YYYY-MM-DD]   (date defaults to today in Central time)
 Exit 1 if today's data report says BLOCK (no card is written).
 """
 import argparse
@@ -19,10 +19,14 @@ from nhl.card.plays import LOG_COLS, american_to_decimal, append_day, plays, set
 from nhl.card.slate import price_slate, slate, split_unknown_venues
 from nhl.engine.ratings import RatingParams, _norm_id
 from nhl.ingest.nhl_api import fetch_json, parse_scores
-from nhl.teams import UnknownTeam
+from nhl.settings import season_of
+from nhl.teams import UnknownTeam, normalize_column
 
 CT = ZoneInfo("America/Chicago")
 N_SIMS = 10_000
+# per-play goalie columns the re-check keeps up to date (D50); the last check before the start is the close state
+WATCH_COLS = ["recheck_note", "goalie_close", "goalie_close_confirmed", "opp_goalie_close", "goalie_checked_at",
+              "alert_sent"]
 
 
 def load_models():
@@ -39,6 +43,71 @@ def fetch_results(day) -> pd.DataFrame:
                            for d in js.get("gameWeek", []) if str(d["date"]) == str(day) for g in d.get("games", [])],
                           columns=["game_id", "schedule_state"])
     return states.merge(scores, on="game_id", how="outer")
+
+
+def last_night(day) -> pd.DataFrame:
+    """Final games of the day before `day` from the NHL score feed (parse_scores columns)."""
+    return parse_scores(fetch_json(f"/score/{day - timedelta(days=1)}"))
+
+
+def box_starters(game_id) -> pd.DataFrame:
+    """Starting goalies of one finished game from its NHL box score: game_id, team, starter_id."""
+    d = fetch_json(f"/gamecenter/{game_id}/boxscore")
+    rows = [dict(game_id=d["id"], team=d[side]["abbrev"], starter_id=g["playerId"])
+            for side in ("homeTeam", "awayTeam") for g in d["playerByGameStats"][side]["goalies"] if g.get("starter")]
+    out = pd.DataFrame(rows, columns=["game_id", "team", "starter_id"])
+    out["team"] = normalize_column(out.team)
+    return out
+
+
+def _like(value, example):
+    """A game date in the same type as the tables' (date, Timestamp or text), so the two can be mixed."""
+    t = pd.Timestamp(value)
+    return t.date() if type(example) is date else t if isinstance(example, pd.Timestamp) else str(t.date())
+
+
+def fill_last_night(scores, team_games, goalie_games, starters_of) -> tuple[pd.DataFrame, pd.DataFrame, list]:
+    """D49: the 5 a.m. tables can lack last night's games. Rows for each final game in `scores` that team_games does
+    not hold yet (goals, no xG), plus its starting goalies from starters_of(game_id) for the goalie fallback.
+    Returns (team rows, goalie rows, notes for the card)."""
+    miss = scores[~scores.game_id.isin(team_games.game_id)]
+    ex = team_games.game_date.iloc[0] if len(team_games) else ""
+    t_rows, g_rows, notes = [], [], []
+    for g in miss.itertuples():
+        day, season = _like(g.game_date, ex), season_of(pd.Timestamp(g.game_date).date())
+        sides = ((g.home, g.away, True, g.home_goals, g.away_goals), (g.away, g.home, False, g.away_goals, g.home_goals))
+        t_rows += [dict(game_id=g.game_id, season=season, game_date=day, team=t, opponent=o, is_home=h,
+                        goals_for=gf, goals_against=ga, playoff=False) for t, o, h, gf, ga in sides]
+        try:
+            st = starters_of(g.game_id)
+        except Exception as e:
+            notes.append(f"No box score for {g.away} @ {g.home} last night ({e}): the goalie fallback cannot see who "
+                         "started there.")
+            continue
+        g_rows += [dict(game_id=g.game_id, season=season, game_date=day, team=r.team, goalie_id=r.starter_id,
+                        ice_time_s=3600.0) for r in st.itertuples()]
+    return (pd.DataFrame(t_rows).reindex(columns=team_games.columns),
+            pd.DataFrame(g_rows).reindex(columns=goalie_games.columns), notes)
+
+
+def _last_night(day, tg, gg, warns) -> tuple[pd.DataFrame, pd.DataFrame, bool]:
+    """(team rows, goalie rows, hold) for last night's games missing from the tables; hold = feed unreadable."""
+    try:
+        scores = last_night(day)
+    except Exception as e:
+        warns.append(f"Could not read last night's games from the NHL feed ({e}): rest and last results may be "
+                     "stale, so no plays today. Re-run the card once the feed is back.")
+        return tg.iloc[:0], gg.iloc[:0], True
+    extra_tg, extra_gg, notes = fill_last_night(scores, tg, gg, box_starters)
+    if len(extra_tg):
+        warns.append(f"Last night's games of {', '.join(sorted(set(extra_tg.team)))} were not in the data yet: filled "
+                     "in from the NHL feed (rest, travel and last result). Their xG reaches the ratings tomorrow.")
+    warns.extend(notes)
+    return extra_tg, extra_gg, False
+
+
+def _plus(a, b):
+    return a if b.empty else pd.concat([a, b], ignore_index=True)
 
 
 def _read(name):
@@ -207,6 +276,7 @@ def morning(day, now=None) -> int:
                      "so the tables may be a day old.")
     tg, gg = pd.read_parquet(settings.WORK_DIR / "team_games.parquet"), pd.read_parquet(settings.WORK_DIR / "goalie_games.parquet")
     ylines, bet_log = _yesterday(day, gg, warns)
+    extra_tg, extra_gg, hold = _last_night(day, tg, gg, warns)
     games, skipped = split_unknown_venues(slate(day))
     for g in skipped.itertuples():
         warns.append(f"{g.away} @ {g.home} is at a neutral site we have no location for ({g.venue}): "
@@ -226,10 +296,10 @@ def morning(day, now=None) -> int:
             (settings.RAW_DIR / "dailyfaceoff" / f"{day}.html").write_text(html)
         if parse_dailyfaceoff(html).empty:
             warns.append("DailyFaceoff page unreadable: every goalie comes from the fallback rule.")
-        starters = project(games, html, gg, tg, day)
+        starters = project(games, html, _plus(gg, extra_gg), _plus(tg, extra_tg), day)
         _write(append_day(_read("goalie_log.parquet"), starters.assign(date=day), day, keep), "goalie_log.parquet")
         params, sim = load_models()
-        priced = price_slate(games, starters, (tg, gg), params, sim, N_SIMS)
+        priced = price_slate(games, starters, (tg, gg), params, sim, N_SIMS, extra_games=extra_tg)
         table, remaining = snapshot(warns)
         if table is not None:
             fb = fair_and_best(table) if len(table) else pd.DataFrame(columns=["home", "away", "game", "commence_utc",
@@ -238,6 +308,8 @@ def morning(day, now=None) -> int:
             start = pd.to_datetime(fb.commence_utc, utc=True)
             fb = fb[(start.dt.tz_convert(CT).dt.date == day) & (start > now)]  # never price a started game
             new = plays(priced, fb, starters)
+            if hold:
+                new = new.iloc[:0]
         _write(append_day(bet_log, new, day, keep), "bet_log.parquet")
     names = {_norm_id(i): n for i, n in zip(gg.goalie_id, gg.goalie_name)}
     out = settings.DATA_DIR / "cards"
@@ -256,13 +328,91 @@ def close(day) -> int:
     return 0
 
 
+def recheck(day, now=None) -> int:
+    """Goalie re-check (D44 amendment 4, D50), run by the goalie-watch job: compare today's projected starters with
+    the morning card's, record each open play's goalies (the last check before the start = the state at close), flag
+    each open play in a game whose starter changed, show its new price, and print an ALERT line when the change
+    lowers our side's chance. The logged play and the morning goalie log
+    are never rewritten (the goalie log is scored against the real starters). Writes cards/recheck_<day>.md."""
+    now = pd.Timestamp.now("UTC") if now is None else pd.Timestamp(now)
+    out = settings.DATA_DIR / "cards"
+    out.mkdir(parents=True, exist_ok=True)
+    lines, warns = [f"# NHL goalie re-check for {day:%A, %B %-d, %Y}", ""], []
+    glog, log = _read("goalie_log.parquet"), _read("bet_log.parquet")
+    am = glog[pd.to_datetime(glog.date).dt.date == day] if glog is not None else pd.DataFrame()
+    if am.empty:
+        (out / f"recheck_{day}.md").write_text("\n".join(lines + ["No morning card for today: nothing to re-check."]))
+        return 0
+    tg, gg = pd.read_parquet(settings.WORK_DIR / "team_games.parquet"), pd.read_parquet(settings.WORK_DIR / "goalie_games.parquet")
+    games, _ = split_unknown_venues(slate(day))
+    games = games[(pd.to_datetime(games.start_utc, utc=True) > now) & games.game_id.isin(am.game_id)].reset_index(drop=True)
+    extra_tg, extra_gg, _ = _last_night(day, tg, gg, warns)
+    gg_x, tg_x = _plus(gg, extra_gg), _plus(tg, extra_tg)
+    now_st = project(games, fetch_dailyfaceoff(day), gg_x, tg_x, day)
+    cmp = am.merge(now_st, on=["game_id", "team"], suffixes=("_am", "_now"))
+    cmp["changed"] = cmp.goalie_id_am.map(_norm_id) != cmp.goalie_id_now.map(_norm_id)
+    names = {_norm_id(i): n for i, n in zip(gg.goalie_id, gg.goalie_name)}
+    nm = lambda i: names.get(_norm_id(i), "unknown") if pd.notna(i) else "unknown"  # noqa: E731
+    lines += ["| Team | Morning | Now | Now confirmed | Changed |", "|---|---|---|---|---|"]
+    lines += [f"| {r.team} | {nm(r.goalie_id_am)} | {nm(r.goalie_id_now)} | {'yes' if r.confirmed_now else 'no'} | "
+              f"{'**CHANGED**' if r.changed else ''} |" for r in cmp.itertuples()]
+    changed = set(cmp.game_id[cmp.changed])
+    lines.append("")
+    if not changed:
+        lines.append("No projected starter changed since the morning card.")
+    alerts = []
+    if log is not None:
+        for c in WATCH_COLS:
+            log[c] = log[c].astype(object) if c in log else None
+        live = (pd.to_datetime(log.date).dt.date == day) & (log.result == "open") & log.game_id.isin(games.game_id)
+        st = {(g, t): (i, c) for g, t, i, c in zip(now_st.game_id, now_st.team, now_st.goalie_id, now_st.confirmed)}
+        checked = now.isoformat()
+        for i, r in log[live].iterrows():  # goalie state at the last check before the start = the state at close
+            opp = r.away if r.side == "home" else r.home
+            (g_id, g_conf), (o_id, _) = st.get((r.game_id, r.team), (None, None)), st.get((r.game_id, opp), (None, None))
+            log.loc[i, ["goalie_close", "goalie_close_confirmed", "opp_goalie_close", "goalie_checked_at"]] = \
+                [_norm_id(g_id), None if g_conf is None else bool(g_conf), _norm_id(o_id), checked]
+        todays = log[live & log.game_id.isin(changed)]
+    if log is not None and len(todays):
+        params, sim = load_models()
+        priced = price_slate(games[games.game_id.isin(changed)], now_st[now_st.game_id.isin(changed)], (tg, gg),
+                             params, sim, N_SIMS, extra_games=extra_tg).set_index("game_id")
+        lines += ["## Plays in games whose starter changed", ""]
+        for i, r in todays.iterrows():
+            ph = priced.loc[r.game_id, "p_home"]
+            p_new = ph if r.side == "home" else 1 - ph
+            ev_new = p_new * r.decimal - 1
+            ch = cmp[(cmp.game_id == r.game_id) & cmp.changed]
+            who = "; ".join(f"{c.team} goalie changed: {nm(c.goalie_id_am)} -> {nm(c.goalie_id_now)}"
+                            f" ({'confirmed' if c.confirmed_now else 'not confirmed yet'})" for c in ch.itertuples())
+            note = (f"{who}. Model {r.p_model:.1%} -> {p_new:.1%}, EV {r.ev:+.1%} -> {ev_new:+.1%} at "
+                    f"{_am(r.american)} ({'still clears' if ev_new >= r.bar else 'now below'} the {r.bar:.0%} bar)")
+            log.loc[i, "recheck_note"] = note
+            lines.append(f"- {r.team} ({r.away} @ {r.home}): {note}.")
+            # D50: alert only when the change makes our side less likely to win, once per goalie state
+            key = ";".join(f"{c.team}={_norm_id(c.goalie_id_now)}/{bool(c.confirmed_now)}" for c in ch.itertuples())
+            if p_new < r.p_model and log.loc[i, "alert_sent"] != key:
+                start = pd.Timestamp(r.commence_utc).tz_convert(CT) if pd.notna(r.commence_utc) else None
+                alerts.append(f"ALERT: NHL goalie change hurts your {r.team} bet ({r.away} @ {r.home}"
+                              f"{start.strftime(', %-I:%M %p CT') if start is not None else ''}). {who}. "
+                              f"Model {r.p_model:.0%} -> {p_new:.0%}, EV {r.ev:+.0%} -> {ev_new:+.0%}. "
+                              "Consider cashing out.")
+                log.loc[i, "alert_sent"] = key
+    if log is not None:
+        _write(log, "bet_log.parquet")
+    lines += [""] + alerts + [f"WARN: {w}" for w in warns]
+    (out / f"recheck_{day}.md").write_text("\n".join(lines))
+    print("\n".join(lines))
+    return 0
+
+
 def run(mode: str, day, now=None) -> int:
-    return morning(day, now) if mode == "morning" else close(day)
+    return morning(day, now) if mode == "morning" else recheck(day, now) if mode == "recheck" else close(day)
 
 
 def main() -> None:
     p = argparse.ArgumentParser(description="NHL daily card (D44).")
-    p.add_argument("mode", choices=["morning", "close"])
+    p.add_argument("mode", choices=["morning", "recheck", "close"])
     p.add_argument("--date", type=date.fromisoformat, default=datetime.now(CT).date())
     a = p.parse_args()
     sys.exit(run(a.mode, a.date))
