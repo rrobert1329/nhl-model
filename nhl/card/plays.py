@@ -11,7 +11,7 @@ from nhl.card.odds import fair_and_best
 KELLY_FRACTION, KELLY_CAP = 0.25, 0.01  # logged for comparison only; not used while paper (D44 amendment 3)
 LOG_COLS = ["date", "game_id", "game", "commence_utc", "home", "away", "side", "team", "american", "book", "decimal",
             "p_model", "p_fair", "ev", "bar", "stake_flat", "stake_kelly", "result", "units", "units_kelly",
-            "p_fair_close", "clv", "taken_at", "close_source", "clv_note"]
+            "p_fair_close", "clv", "taken_at", "close_source", "clv_note", "recheck_note"]
 
 
 def american_to_decimal(a: float) -> float:

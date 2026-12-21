@@ -48,11 +48,12 @@ case "${1:-}" in
     push work --include bet_log.parquet --include goalie_log.parquet --include odds_log.parquet
     push raw/dailyfaceoff
     ;;
-  pull-close) # the close snapshot reads only the odds log, so the snapshot is taken fast
-    pull work --include odds_log.parquet
+  pull-close) # the close snapshot reads the odds log; the goalie re-check also reads the tables and the two logs
+    pull work --include odds_log.parquet --include bet_log.parquet --include goalie_log.parquet --include team_games.parquet --include goalie_games.parquet
     ;;
-  push-close)
-    push work --include odds_log.parquet
+  push-close) # odds log, bet log (re-check notes) and the re-check card
+    push work --include odds_log.parquet --include bet_log.parquet
+    push cards --include "recheck_*.md"
     ;;
   *) echo "usage: drive_sync.sh pull|push|pull-study|push-results|pull-card|push-card|pull-close|push-close" >&2; exit 2 ;;
 esac
