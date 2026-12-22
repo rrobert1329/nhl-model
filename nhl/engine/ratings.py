@@ -63,8 +63,8 @@ class RatingParams:
     use: frozenset
     roster_lambda: float = 0.0   # D47 layer 1: share of the season-start rating that comes from the roster (0 = off)
     lineup_beta: float = 0.0     # D47 layer 2: weight on tonight's lineup versus the usual one (0 = off)
-    player_w: float = 0.0        # D49: weight of the player-based rate (games' home/away_patt, _pdef) in each index (0 = off)
-    player_k: float = 0.0        # D49: the weight fades as w x k / (k + games played this season); 0 = no fade
+    player_w: float = 0.0        # D51: weight of the player-based rate (games' home/away_patt, _pdef) in each index (0 = off)
+    player_k: float = 0.0        # D51: the weight fades as w x k / (k + games played this season); 0 = no fade
 
     def __post_init__(self):
         object.__setattr__(self, "use", frozenset(self.use))
@@ -178,7 +178,7 @@ def expected_goals(games: pd.DataFrame, team_games: pd.DataFrame, goalie_games: 
     pl = {c: games[c].to_numpy(float) for c in ("home_patt", "home_pdef", "away_patt", "away_pdef")} if use_players else {}
 
     def indices(side, i, team):
-        """(attack, defence) of one side relative to the league; with D49 on, blended with the player-based rate."""
+        """(attack, defence) of one side relative to the league; with D51 on, blended with the player-based rate."""
         att, dfn = rating(team, g_season[i])
         L = league()
         a, d = att / L[0], dfn / L[1]

@@ -1,4 +1,4 @@
-# Player projections, second try (D49): result
+# Player projections, second try (D51): result
 
 **Answer: the player layer helps a little, but not enough to pass the rule written beforehand. The card does not change.**
 
@@ -25,7 +25,7 @@ The full printed report from the run follows.
 
 ---
 
-# Player projections, second try (D49)
+# Player projections, second try (D51)
 
 Box scores that could not be fetched: 0.
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Copy data between Drive (gdrive:, rooted at the NHL_Data folder) and $NHL_DATA_DIR.
-# Usage: drive_sync.sh pull | push | pull-study | push-results | pull-card | push-card | pull-close | push-close. Only "rclone copy" is used, so nothing is ever deleted on Drive or here.
+# Usage: drive_sync.sh pull | push | pull-study | push-results | pull-card | push-card | pull-close | push-close | pull-watch | push-watch. Only "rclone copy" is used, so nothing is ever deleted on Drive or here.
 set -euo pipefail
 : "${NHL_DATA_DIR:?NHL_DATA_DIR must be set}"
 D="$NHL_DATA_DIR"
@@ -58,5 +58,12 @@ case "${1:-}" in
   push-close)
     push work --include odds_log.parquet
     ;;
-  *) echo "usage: drive_sync.sh pull|push|pull-study|push-results|pull-card|push-card|pull-close|push-close" >&2; exit 2 ;;
+  pull-watch) # the goalie watch (D50) reads the tables and the bet and goalie logs
+    pull work --include bet_log.parquet --include goalie_log.parquet --include team_games.parquet --include goalie_games.parquet
+    ;;
+  push-watch) # bet log (re-check notes, goalie at close, alerts sent) and the re-check card
+    push work --include bet_log.parquet
+    push cards --include "recheck_*.md"
+    ;;
+  *) echo "usage: drive_sync.sh pull|push|pull-study|push-results|pull-card|push-card|pull-close|push-close|pull-watch|push-watch" >&2; exit 2 ;;
 esac

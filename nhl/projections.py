@@ -1,4 +1,4 @@
-"""Player projections, second try (D49): a projection for each skater going into a season (even strength, power play,
+"""Player projections, second try (D51): a projection for each skater going into a season (even strength, power play,
 penalty kill, finishing, with aging and a newcomer prior), and tonight's team attack and defence rates from a lineup.
 Everything for season s uses only seasons before s. Ratios: 1.00 = league average.
 """
@@ -8,7 +8,7 @@ from datetime import date
 import numpy as np
 import pandas as pd
 
-WEIGHTS = (1.0, 0.6, 0.36, 0.22)      # last season first (D49)
+WEIGHTS = (1.0, 0.6, 0.36, 0.22)      # last season first (D51)
 SITS = {"5on5": "es", "5on4": "pp", "4on5": "pk", "all": "all"}
 ON_ICE = {"es": 5, "pp": 5, "pk": 4}  # own skaters on the ice in each situation
 AGE_MIN_MINUTES = 200                 # both seasons of an aging pair need this many 5-on-5 minutes
@@ -111,7 +111,7 @@ def project(by_season: dict, births: dict, season: int, K: float, aging: dict, p
         shift_f = r.pid.map(lambda p: age_shift(aging["f"], age_t[p], age_s[p]))
         shift_a = r.pid.map(lambda p: age_shift(aging["a"], age_t[p], age_s[p]))
         es = (r.sit == "es").to_numpy()
-        mf = np.where(es, np.exp(shift_f), 1.0)     # aging on 5-on-5 only (D49)
+        mf = np.where(es, np.exp(shift_f), 1.0)     # aging on 5-on-5 only (D51)
         ma = np.where(es, np.exp(shift_a), 1.0)
         exp_f = r.sit.map(lambda s: lg.get(s, (np.nan, np.nan))[0]).to_numpy() * r.toi.to_numpy()
         exp_a = r.sit.map(lambda s: lg.get(s, (np.nan, np.nan))[1]).to_numpy() * r.toi.to_numpy()

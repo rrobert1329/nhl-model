@@ -552,7 +552,99 @@ source and bet rules"); Ryne asked that these be set by data or research.**
   check +0.00038 worse-side but inside the bar: **DROPPED**. Grade (1,793 games, D43 shrink on): today's 0.68020, projected
   0.68031, actual 0.68026: no gain. The rule was not loosened after seeing the numbers. Card unchanged. Reports:
   `docs/player_model_report.md`.
-- **D49. 2026-12-18, Ryne - Player model, second try: better player projections (written before any code was run or
+- **D49. 2026-12-18, Ryne - Why is our closing-line value negative? (rules written and committed before any of these
+  numbers was computed).** Known before writing: the 19 logged plays, mean CLV about -3.2% on the 14 with a close, and
+  the model about 6.5 points above Pinnacle's no-vig price on plays (D46 and the coordinator's summary). Nothing below
+  had been run. 14 plays cannot decide anything, so the tests use **every game** the card priced, not only plays.
+  **Data.** Every regular-season game Dec 8-17 with a logged morning goalie projection (goalie_log, 73 games expected).
+  Model price = the card's morning price rebuilt by the card's own code (`price_slate` pricing step, logged starters,
+  only data dated before the game day, 10,000 sims, same seed), as `p_late` (today's model, s_late 1.151) and `p_raw`
+  (same, but no Dec-Apr stretch: s_late 1.0). Sanity check before any test is read: rebuilt `p_late` within 0.02 of
+  `p_model` for the logged plays; if not, stop and report. Market open = fair home chance (card's `fair_and_best`:
+  Pinnacle power no-vig, else median of books) at the first snapshot on or after 10:00 UTC of the game's Central day;
+  close = the last snapshot before the start (as `settle`). Games with no close later than the open are dropped.
+  All slopes on the log-odds scale; 95% ranges by bootstrap over games (2,000 draws, seed 49).
+  **Test A, primary: does the model know something the market does not?** Regress the market's move
+  (close - open) on the model's gap (p_late - open). Slope b = the share of our gap the market moves toward us.
+  b's range entirely above 0 = **model adds information** (and b is the most a blend should weight the model);
+  range covering 0 = **no evidence the model adds anything beyond the morning price**; entirely below 0 = **worse than
+  nothing**. Fewer than 50 games = no verdict.
+  **Test B: is the model too spread out compared with the market (the Dec-Apr stretch lead)?** Regress the model's
+  log-odds about the home rate on the close's (logit p - h, no intercept), once for p_late and once for p_raw. k > 1
+  means the model calls favourites stronger than the market does. **Stretch is a cause** if k for p_late has its range
+  entirely above 1. Report the s that would make k = 1 (information only).
+  **Test C: December carryover.** Per team, form change = this season's xG share to date minus last season's (5-on-5
+  not required; team_games xg_for / (xg_for + xg_against)), game value = home change - away change. Correlate it with
+  the gap (p_late - close). **Carryover is a cause** if r <= -0.25 with the range below 0 (model leans on teams that
+  were better last year than they are now). |r| < 0.15 = not a cause; between = unclear.
+  **Test D, report only: selection.** Mean CLV and mean (close - open) toward our side for every game's model-preferred
+  side, by size of the gap (p_late - open) in thirds. Under "the gap is mostly model error", the biggest-gap third has
+  the worst CLV.
+  **Test E, report only (Ryne's ask): favourites.** The 19 plays split by the bet side's price (favourite vs underdog)
+  and model chance (<45, 45-55, 55-65, 65+%): count, won, units, mean CLV, mean gap. On all games: mean gap (p_late -
+  close, toward the home side) by the market's home chance in bins (<40, 40-50, 50-60, 60+).
+  **Card change rule.** Only one change may be made from this study: s_late 1.151 -> 1.0. It is made only if **all**
+  hold: Test B says the stretch is a cause; k for p_raw is closer to 1 than for p_late; and on outcomes, Dec-Apr games of
+  2023-24 (history file) and of 2025-26 + 2026-27 to date (holdout file) both have log loss with s_late 1.0 not worse
+  than with 1.151 by more than 0.0005 (s_early unchanged). Blending toward the market is not made by this study: D44
+  and the design forbid lines as model inputs, so a blend is a rule change for Ryne to decide; the report gives b.
+  Post-hoc splits that are not listed here are labelled **exploratory** and decide nothing.
+- D49 amendment, 2026-12-18, written after the sanity check failed and before any Test A-E number was computed: the
+  rebuilt price missed the card by up to 0.08 on 4 of 18 plays (DET Dec 12, LAK Dec 12, CBJ Dec 13, BUF Dec 15), every
+  one a team that played the night before. Rebuilding with the tables cut one day earlier (yesterday's games missing)
+  matches every play from Dec 9 on within 0.012; Dec 8 (card run at 19:48 UTC, by hand) matches the full tables. So
+  **the 5:13 a.m. card has been pricing with tables that do not yet hold last night's games** (the data job finishes
+  before the card starts, so the source had not posted them yet): a team on a back-to-back is priced as rested, its
+  last result is missing, and the goalie fallback cannot see who started last night. Changes to the plan: (1) "the
+  card's price" in Tests A-E = the rebuild with the one-day lag for Dec 9-17 (as the card saw it) and full tables for
+  Dec 8; (2) every test is also reported on the full-table price ("fresh"), report only; (3) new **Test F**: on games
+  where either team played the day before, is the fresh price closer to the Pinnacle close than the card's price
+  (mean absolute log-odds gap, card minus fresh, bootstrap range entirely above 0 = **the stale tables cost us**);
+  (4) the card change rule is unchanged for s_late; a fix for the stale tables is a data bug fix, made with its own
+  test, not a model change.
+- **D49 result, 2026-12-18** (study `scripts/studies/clv_diagnosis.py`, 67 games Dec 8-17 with a model price, an open and
+  a later close; 63 opens and 66 closes from Pinnacle). Sanity after the amendment: card price rebuilt within 0.011 on all
+  18 plays. **Test A (primary): b = -0.14 (95% range -0.25 to -0.03) = worse than nothing**: when the model disagrees
+  with Pinnacle's morning price, the close moves a little further away from the model, not toward it (fresh price, report
+  only: -0.13). **Test B: stretch NOT a cause** on the card's price (k 1.08, range 0.97-1.19); on the fresh price (report
+  only) k 1.13 (1.03-1.24). **Test C: carryover not a cause** (r 0.13, range -0.08 to 0.34). **Test D (report only):**
+  mean CLV -2.8% / -3.9% / -5.1% for the small / middle / big gap thirds. **Test E (report only):** favourites 12 plays,
+  6 won, -3.16 units, CLV -3.1%; underdogs 6 plays, 2 won, -1.68 units, CLV -3.0%: no favourite-specific CLV problem.
+  **Test F: not shown** (15 back-to-back games; card 0.197 vs fresh 0.234 log-odds from the close, range of the
+  difference -0.150 to 0.077). **Card change rule: NO** (Test B failed on the card's price), even though s_late 1.0 had
+  lower log loss on outcomes in both checks (2023-24 Dec-Apr -0.0011, 2025-27 holdout Dec-Apr -0.0020); the rule is not
+  loosened after the fact. Exploratory (decides nothing): betting **every** side at the best US price at the open gives
+  CLV -3.4% (134 sides), the same as our plays (-3.2%): the plays do no better than picking sides at random, and the
+  -3% is mostly the US books' margin over Pinnacle's no-vig price. Goalie projections right 93 of 146 (DailyFaceoff
+  unconfirmed 59 of 100, confirmed 18 of 20, fallback 16 of 26). The data bug fix for the missing last-night games is in its
+  own pull request (card change, not a model change).
+  Report: `docs/clv_diagnosis_report.md`.
+- D44 amendment 4, 2026-12-18, Ryne (keep the early card, skip no games; found in the D49 study on the study branch):
+  the 5:13 a.m. tables do not yet hold last night's games, so a back-to-back team was priced as rested. (1) Before
+  pricing, the card reads last night's final scores from the NHL feed and fills in any game the tables lack (goals,
+  rest, travel, last result; its xG reaches the ratings the next day), with that game's starting goalies from the box
+  score for the goalie fallback. Every game is still priced; the card says which games were filled. Plays are held
+  only if the NHL feed for last night cannot be read at all. (2) Goalie re-check: each close job (4:43, 6:43, 8:43 p.m.)
+  also re-reads DailyFaceoff, compares the starters with the morning card's, and for each open play whose game's
+  starter changed writes the new model chance and EV at the logged price (`recheck_note` in the bet log,
+  `cards/recheck_<date>.md`). The logged play, its CLV and the morning goalie log are never rewritten. The model is
+  unchanged.
+- D50, 2026-12-21, Ryne (goalie-change alerts; written before any alert was sent): "I need a push notification to my
+  phone if the goalie assignments are different from what we projected and if it will negatively affect a bet. If I
+  bet against a goalie that wasn't projected that is ok, but if I bet on a projected goalie and the backup is playing,
+  I will cash that bet out." Rule: (1) the goalie re-check moves out of the close job into its own `goalie-watch`
+  job, started every 30 minutes from 10:08 a.m. to 8:38 p.m. Central by the Claude scheduled task "NHL goalie watch",
+  so games before the first close snapshot (afternoon starts) are covered too. (2) For each open play in a game that
+  has not started whose projected starter (either team) differs from the morning card, the play is re-priced at its
+  logged price. An alert is sent when the new model chance for our side is lower than the logged one: our team's
+  starter out for a weaker goalie alerts; the other team's starter out does not. One alert per play per goalie state
+  (who starts, confirmed or not), so an unconfirmed change and its later confirmation can each alert once. Alerts go
+  through the Claude app (Ryne, 2026-12-21: "Just alert through the claude app"): the job prints `ALERT:` lines and
+  the scheduled task posts them with a phone push. (3) Goalie state at close: every check writes each open play's own
+  and opposing goalie, whether its own is confirmed and when it was checked (`goalie_close`, `opp_goalie_close`,
+  `goalie_close_confirmed`, `goalie_checked_at` in the bet log); the last check before the start is the close state.
+  The logged play, its CLV and the morning goalie log are never rewritten. The model is unchanged.
+- **D51. 2026-12-18, Ryne - Player model, second try: better player projections (written before any code was run or
   any number seen).** Why: D47 rated each skater once (5-on-5 only, three seasons, rookies = average) and did not beat
   team carryover; Ryne thinks better projections can. Design: `docs/superpowers/specs/2026-12-18-player-projections-v2.md`.
   **Projection for each skater going into a season** (MoneyPuck season files, seasons before it only):
@@ -578,27 +670,29 @@ source and bet rules"); Ryne asked that these be set by data or research.**
   not worse than today's by more than 0.0005; the card would then use the projected lineup (needs the previous game's
   box score fetched each morning, built only after a pass). Report only: actual lineups, Oct-Nov vs Dec-Apr, calibration
   slope. If the player-bio file (birth dates) cannot be downloaded the study stops; it does not run without aging.
-- D49 amendment, 2026-12-18, before any number was seen (the first run stopped while loading data): moneypuck.com
+- D51 amendment, 2026-12-18, before any number was seen (the first run stopped while loading data): moneypuck.com
   answers scripts with a "data license" page instead of the file. Skater data now comes from MoneyPuck's download host
   (the skater twin of the goalie files the daily job already uses, game-by-game, summed to season totals per situation),
   and birth dates come from the NHL's player pages instead of MoneyPuck's bio file. Rule otherwise unchanged: if under
   90% of skaters have a birth date, the study stops.
-- D49 amendment 2, 2026-12-18, before any number was seen (the second run stopped at the birth-date check, as the rule
+- D51 amendment 2, 2026-12-18, before any number was seen (the second run stopped at the birth-date check, as the rule
   says): the NHL feed turned away most of the thousands of one-player requests. Birth dates now come first from the
   NHL stats site's season skater lists (one request per season), then the player page for the few left; box scores
   are fetched more gently and failures retried one at a time. The 90% stop rule is unchanged.
 
-### D49 amendment 3 (2026-12-18, before any result was seen)
+### D51 amendment 3 (2026-12-18, before any result was seen)
 
 The third run fetched every box score, then stopped when the NHL stats site answered the first season's skater list
 with "400 Bad Request" (the query spelling it would not accept). No model numbers were computed. Change: each season's
 list is now asked for in the spellings nhl.com itself uses (spaces as %20, a sort order, the seasonId range form);
 if all fail, the run prints the reply and goes on, and the NHL player page fills the gap one player at a time, with
-retries and a 1-second gap. The 90% birth-date rule and everything else in D49 are unchanged.
+retries and a 1-second gap. The 90% birth-date rule and everything else in D51 are unchanged.
 
-### D49 result (2026-12-19)
+### D51 result (2026-12-19)
 
 Run 50411956624. Best projected-lineup setting K 500, w0 0.25, k 10: tuning gain +0.00010 (needed 0.0005), check
 -0.00023 (better). Keep rule: **dropped**. Graded once on 2025-26 and 2026-27 to date (1793 games, D43 shrink):
 0.67995 vs today's model 0.68020. Card switch rule: **do not switch**. Player weights stay off (player_w = 0).
 Report: `docs/player_projections_report.md`.
+Numbering note (2026-12-22): this rule was D49 on its branch; renamed D51 when merged, because D49 (CLV study) and D50
+(goalie alerts) were already on main. Nothing else changed.

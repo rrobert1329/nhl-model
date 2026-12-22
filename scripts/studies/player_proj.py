@@ -1,4 +1,4 @@
-"""Study D49: player projections, second try. Downloads what is missing (MoneyPuck skater seasons and player bios,
+"""Study D51: player projections, second try. Downloads what is missing (MoneyPuck skater seasons and player bios,
 NHL box scores 2015 to now), projects every skater, builds tonight's team rates and blends them into the goal model.
 Tunes on 2015-2022, checks 2023-2024, then grades once on 2025-26 and 2026-27 to date, by the rule committed first.
 Usage: python -m scripts.studies.player_proj --out <folder>
@@ -28,7 +28,7 @@ from scripts.studies.history_run import load_sim
 from scripts.studies.player_model import breakdown, split, table
 from scripts.studies.tune_ratings import CHECK_LAST, TUNE_FIRST, TUNE_LAST, keep_adjustment, restrict_seasons
 
-KS, W0S, FADES = (500, 1500), (0.25, 0.5, 0.75, 1.0), (0, 10, 30)    # fixed in D49
+KS, W0S, FADES = (500, 1500), (0.25, 0.5, 0.75, 1.0), (0, 10, 30)    # fixed in D51
 GRADE_SEASONS = (2025, 2026)
 # the skater twin of settings.MP_GOALIE_GAMES_URL (MoneyPuck's download host, listed on moneypuck.com/data.htm);
 # moneypuck.com itself answers scripts with a "data license" page instead of the file (seen 2026-12-18)
@@ -163,8 +163,8 @@ def load_players():
     fetch_births(set(lineups.pid) | {p for r in by_season.values() for p in r.pid})
     bios = pd.read_csv(SK_DIR / "births.csv")
     births = dict(zip(bios.playerId, bios.birthDate))
-    if sum(isinstance(v, str) for v in births.values()) < 0.9 * len(births):   # D49: no aging -> stop, do not run without it
-        raise SystemExit("fewer than 90% of skaters have a birth date; the study stops (D49)")
+    if sum(isinstance(v, str) for v in births.values()) < 0.9 * len(births):   # D51: no aging -> stop, do not run without it
+        raise SystemExit("fewer than 90% of skaters have a birth date; the study stops (D51)")
     return lineups, starters, by_season, births
 
 
@@ -263,7 +263,7 @@ def phase_b(chosen, base, lines, lineups, starters, by_season, births, aging, pr
 
 def run(out: str) -> int:
     folder, t0 = results_dir(out), time.time()
-    lines = ["# Player projections, second try (D49)", ""]
+    lines = ["# Player projections, second try (D51)", ""]
     results = pd.read_parquet(settings.RAW_DIR / "results_history.parquet")
     fetch_data(results, lines)
     lineups, starters, by_season, births = load_players()
@@ -294,7 +294,7 @@ def run(out: str) -> int:
 
 
 def main():
-    p = argparse.ArgumentParser(description="Player projections, second try (D49).")
+    p = argparse.ArgumentParser(description="Player projections, second try (D51).")
     p.add_argument("--out", required=True)
     return run(p.parse_args().out)
 

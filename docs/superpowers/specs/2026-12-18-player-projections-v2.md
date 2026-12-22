@@ -2,7 +2,7 @@
 
 Why: the first player model (D47) rated each skater once, from 5-on-5 only, with rookies set to league average, and
 used the ratings only to nudge a team's season start. It did not beat carrying over last year's team rating.
-This try makes the projections better and lets the player side speak every game. Pass rule: D49 (decisions log).
+This try makes the projections better and lets the player side speak every game. Pass rule: D51 (decisions log).
 
 ## 1. One projection per skater per season (`nhl/projections.py`)
 - Data: MoneyPuck season skater files (5-on-5, 5-on-4, 4-on-5 rows) and MoneyPuck's player bio file (birth dates).
