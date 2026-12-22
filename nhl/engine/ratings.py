@@ -63,6 +63,8 @@ class RatingParams:
     use: frozenset
     roster_lambda: float = 0.0   # D47 layer 1: share of the season-start rating that comes from the roster (0 = off)
     lineup_beta: float = 0.0     # D47 layer 2: weight on tonight's lineup versus the usual one (0 = off)
+    player_w: float = 0.0        # D51: weight of the player-based rate (games' home/away_patt, _pdef) in each index (0 = off)
+    player_k: float = 0.0        # D51: the weight fades as w x k / (k + games played this season); 0 = no fade
 
     def __post_init__(self):
         object.__setattr__(self, "use", frozenset(self.use))
@@ -162,15 +164,30 @@ def expected_goals(games: pd.DataFrame, team_games: pd.DataFrame, goalie_games: 
         if r is not None and not np.isnan(L_att):   # D47: blend in the roster-based start
             prior = tuple((1 - p.roster_lambda) * a + p.roster_lambda * L * x for a, L, x in zip(prior, (L_att, L_def), r))
         if np.isnan(L_att):          # before any league data there is nothing to lean on
-            st = teams[team] = [season, 0.0, 0.0, 0.0]
+            st = teams[team] = [season, 0.0, 0.0, 0.0, 0]
         else:
-            st = teams[team] = [season, p.prior_games * prior[0], p.prior_games * prior[1], p.prior_games]
+            st = teams[team] = [season, p.prior_games * prior[0], p.prior_games * prior[1], p.prior_games, 0]
         return st
 
     def rating(team, season):
         st = team_state(team, season)
         L = league()
         return (st[1] / st[3], st[2] / st[3]) if st[3] > 0 else (L[0], L[1])
+
+    use_players = p.player_w > 0 and "home_patt" in games
+    pl = {c: games[c].to_numpy(float) for c in ("home_patt", "home_pdef", "away_patt", "away_pdef")} if use_players else {}
+
+    def indices(side, i, team):
+        """(attack, defence) of one side relative to the league; with D51 on, blended with the player-based rate."""
+        att, dfn = rating(team, g_season[i])
+        L = league()
+        a, d = att / L[0], dfn / L[1]
+        pa, pd_ = (pl[f"{side}_patt"][i], pl[f"{side}_pdef"][i]) if use_players else (np.nan, np.nan)
+        if use_players and pa > 0 and pd_ > 0:
+            n = teams[team][4]
+            w = p.player_w * (p.player_k / (p.player_k + n) if p.player_k > 0 else 1.0)
+            a, d = a ** (1 - w) * pa ** w, d ** (1 - w) * pd_ ** w
+        return a, d
 
     def goalie_factor(gid):
         if gid is None or gid not in goalies:
@@ -187,17 +204,18 @@ def expected_goals(games: pd.DataFrame, team_games: pd.DataFrame, goalie_games: 
     for d in sorted(set(g_idx) | set(t_idx) | set(k_idx)):
         # 1) predict today's games from everything before today
         for i in g_idx.get(d, ()):
-            L_att, L_def, L_goals = league()
-            h_att, h_def = rating(g_home[i], g_season[i])
-            a_att, a_def = rating(g_away[i], g_season[i])
-            home_xg[i] = L_goals * (h_att / L_att) * (a_def / L_def) * goalie_factor(starters["away"][i])
-            away_xg[i] = L_goals * (a_att / L_att) * (h_def / L_def) * goalie_factor(starters["home"][i])
+            L_goals = league()[2]
+            h_att, h_def = indices("home", i, g_home[i])
+            a_att, a_def = indices("away", i, g_away[i])
+            home_xg[i] = L_goals * h_att * a_def * goalie_factor(starters["away"][i])
+            away_xg[i] = L_goals * a_att * h_def * goalie_factor(starters["home"][i])
         # 2) then learn from today's results
         for j in t_idx.get(d, ()):
             st = team_state(t_team[j], t_season[j])
             st[1] = st[1] * decay + t_att[j]
             st[2] = st[2] * decay + t_dfn[j]
             st[3] = st[3] * decay + 1.0
+            st[4] += 1
         rows = t_idx.get(d, [])
         if len(rows):
             # today's team-games are equally old, so they count equally; older ones fade by today's league games

@@ -55,14 +55,14 @@ def plays(priced: pd.DataFrame, fair_best: pd.DataFrame, confirmed: pd.DataFrame
 
 
 def cashed_out(log: pd.DataFrame) -> pd.Series:
-    """True for each bet a goalie alert told Ryne to cash out (D51): it stays in the log but is off the record.
+    """True for each bet a goalie alert told Ryne to cash out (D52): it stays in the log but is off the record.
     alert_sent is only ever filled when such an alert is printed."""
     return log.alert_sent.notna() if "alert_sent" in log else pd.Series(False, index=log.index)
 
 
 def append_day(log, new: pd.DataFrame, day, keep_ids=()) -> pd.DataFrame:
     """The log with `day`'s rows replaced by `new`, so re-running a morning never duplicates plays. Rows of games
-    in `keep_ids` (already started, D44 amendment) and cashed-out bets (D51) are kept as they were."""
+    in `keep_ids` (already started, D44 amendment) and cashed-out bets (D52) are kept as they were."""
     if log is None or log.empty:
         return new.reset_index(drop=True)
     keep = log[(pd.to_datetime(log.date).dt.date != pd.Timestamp(day).date()) | log.game_id.isin(list(keep_ids))

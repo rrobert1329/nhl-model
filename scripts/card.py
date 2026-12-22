@@ -314,7 +314,7 @@ def morning(day, now=None) -> int:
             new = plays(priced, fb, starters)
             if hold:
                 new = new.iloc[:0]
-            if bet_log is not None:  # D51: a bet cashed out today is not placed again
+            if bet_log is not None:  # D52: a bet cashed out today is not placed again
                 out_ids = bet_log.game_id[cashed_out(bet_log) & (pd.to_datetime(bet_log.date).dt.date == day)]
                 for r in new[new.game_id.isin(out_ids)].itertuples():
                     warns.append(f"{r.away} @ {r.home}: a bet here was cashed out earlier today, so no new play.")

@@ -457,7 +457,7 @@ def test_alert_when_our_teams_starter_is_replaced_and_it_hurts(data, monkeypatch
 
 
 def test_alerted_bet_is_left_out_of_the_record_but_stays_in_the_log(data, monkeypatch, one_play):
-    # D51 (Ryne): an alert that suggests a cashout takes the bet off the record; the row stays for auditing
+    # D52 (Ryne): an alert that suggests a cashout takes the bet off the record; the row stays for auditing
     _recheck_with(data, monkeypatch, "TOR", one_play.p_model - 0.10)
     monkeypatch.setattr(C, "fetch_results", lambda d: pd.DataFrame(dict(game_id=[9001], home_goals=[4], away_goals=[2])))
     gg = pd.read_parquet(data / "work" / "goalie_games.parquet")

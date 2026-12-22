@@ -644,7 +644,60 @@ source and bet rules"); Ryne asked that these be set by data or research.**
   and opposing goalie, whether its own is confirmed and when it was checked (`goalie_close`, `opp_goalie_close`,
   `goalie_close_confirmed`, `goalie_checked_at` in the bet log); the last check before the start is the close state.
   The logged play, its CLV and the morning goalie log are never rewritten. The model is unchanged.
-- D51, 2026-12-22, Ryne (cashed-out bets leave the record): "if an alert suggests a cashout, remove that bet from the
+- **D51. 2026-12-18, Ryne - Player model, second try: better player projections (written before any code was run or
+  any number seen).** Why: D47 rated each skater once (5-on-5 only, three seasons, rookies = average) and did not beat
+  team carryover; Ryne thinks better projections can. Design: `docs/superpowers/specs/2026-12-18-player-projections-v2.md`.
+  **Projection for each skater going into a season** (MoneyPuck season files, seasons before it only):
+  per situation (5-on-5, power play 5-on-4, penalty kill 4-on-5) an attack ratio and a defence ratio (on-ice expected
+  goals for / against versus the league, in logs), four seasons weighted 1, 0.6, 0.36, 0.22; each past season first
+  moved by an **aging curve** (yearly change by age, a weighted quadratic fitted on 5-on-5 pairs of seasons that both end
+  by 2022, both seasons 200+ minutes); then **shrunk by minutes** toward a **newcomer prior** (minutes-weighted average
+  of skaters with under 100 minutes of history, by forward/defence, seasons 2011-2022), K = searched for 5-on-5,
+  K/3 for power play and penalty kill. **Finishing**: goals minus expected goals per expected goal, shrunk by 60
+  expected goals of "average". A skater with no history gets the newcomer prior (not league average).
+  **Team rate for a game**: tonight's skaters weighted by expected ice time (their average over their last 10 games for
+  the team; none yet = median of their position in that lineup), split into situations by their past share of ice time
+  in each (shrunk toward the position average with 300 minutes). Situations are weighted by the league's share of
+  on-ice expected goals in each; the rest of the game counts as average. Attack also gets the lineup's finishing lift.
+  **Lineups**: *projected* = the team's previous game this season (season opener: its own lineup, rosters are public);
+  *actual* = who dressed. Projected is the honest, usable one and decides; actual is report only.
+  **Into the goal model**: each team's attack and defence index = team rating^(1-w) x player rate^w, with
+  w = w0 x k / (k + games played this season) (k = 0 means w0 all season). Goalie, home ice and rest unchanged.
+  **Search (tuning 2015-2022)**: K in {500, 1500} minutes, w0 in {0.25, 0.5, 0.75, 1}, k in {0, 10, 30}; w0 = 0 is
+  today's model. **Keep rule (D25, unchanged)**: best projected setting lowers tuning log loss by at least 0.0005 AND
+  check seasons 2023-2024 are not worse by more than 0.0005, both against today's model. **Grade (once, nothing re-fitted
+  after)**: 2025-26 and 2026-27 to the last saved result, D43 shrink on both. **Card switch**: kept AND graded log loss
+  not worse than today's by more than 0.0005; the card would then use the projected lineup (needs the previous game's
+  box score fetched each morning, built only after a pass). Report only: actual lineups, Oct-Nov vs Dec-Apr, calibration
+  slope. If the player-bio file (birth dates) cannot be downloaded the study stops; it does not run without aging.
+- D51 amendment, 2026-12-18, before any number was seen (the first run stopped while loading data): moneypuck.com
+  answers scripts with a "data license" page instead of the file. Skater data now comes from MoneyPuck's download host
+  (the skater twin of the goalie files the daily job already uses, game-by-game, summed to season totals per situation),
+  and birth dates come from the NHL's player pages instead of MoneyPuck's bio file. Rule otherwise unchanged: if under
+  90% of skaters have a birth date, the study stops.
+- D51 amendment 2, 2026-12-18, before any number was seen (the second run stopped at the birth-date check, as the rule
+  says): the NHL feed turned away most of the thousands of one-player requests. Birth dates now come first from the
+  NHL stats site's season skater lists (one request per season), then the player page for the few left; box scores
+  are fetched more gently and failures retried one at a time. The 90% stop rule is unchanged.
+
+### D51 amendment 3 (2026-12-18, before any result was seen)
+
+The third run fetched every box score, then stopped when the NHL stats site answered the first season's skater list
+with "400 Bad Request" (the query spelling it would not accept). No model numbers were computed. Change: each season's
+list is now asked for in the spellings nhl.com itself uses (spaces as %20, a sort order, the seasonId range form);
+if all fail, the run prints the reply and goes on, and the NHL player page fills the gap one player at a time, with
+retries and a 1-second gap. The 90% birth-date rule and everything else in D51 are unchanged.
+
+### D51 result (2026-12-19)
+
+Run 50411956624. Best projected-lineup setting K 500, w0 0.25, k 10: tuning gain +0.00010 (needed 0.0005), check
+-0.00023 (better). Keep rule: **dropped**. Graded once on 2025-26 and 2026-27 to date (1793 games, D43 shrink):
+0.67995 vs today's model 0.68020. Card switch rule: **do not switch**. Player weights stay off (player_w = 0).
+Report: `docs/player_projections_report.md`.
+Numbering note (2026-12-22): this rule was D49 on its branch; renamed D51 when merged, because D49 (CLV study) and D50
+(goalie alerts) were already on main. Nothing else changed.
+
+- D52, 2026-12-22, Ryne (cashed-out bets leave the record): "if an alert suggests a cashout, remove that bet from the
   betting dashboard and do not count it on the record." Rule: a bet whose goalie watch alert was sent (`alert_sent`
   filled in the bet log; D50 fills it only when it prints "Consider cashing out") counts as cashed out, for good, even
   if the goalie news later reverses. The row stays in the bet log and is still graded, for auditing, but it is left out
