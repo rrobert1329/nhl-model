@@ -467,6 +467,158 @@ source and bet rules"); Ryne asked that these be set by data or research.**
   risk is a staking question, not a play-count one. Every play that clears its bar is logged. While paper logging,
   every play is a flat 1-unit bet (Ryne); quarter Kelly stays in the bet log for comparison only. Real-money
   staking is decided again when the go-live test is passed.
+- **D45. 2026-12-18, Ryne - Calibration check before any favourite shrink (written before outcomes were looked at).**
+  Question: when the model says 60%, does that side win about 60% of the time? Data: `holdout_predictions.parquet`
+  (2025-26 and 2026-27 to date, the honest out-of-sample games) joined to final scores; the 2015-2024 history file is
+  shown separately because the model was tuned on it. Method: take each game's favourite (the side the model gives
+  more than 50%), bin its win chance into 50-55, 55-60, 60-65, 65-70, 70-75 and 75+ percent, and compare the average
+  predicted chance with the real win rate (overtime and shootout wins count as wins). Rule: a bin is **off** if the gap
+  is more than 2 standard errors; the model is **overconfident** if the slope from a logistic fit of results on the
+  model's log-odds is below 0.85 (95% range entirely below 1), **underconfident** if above 1.15 (range entirely above 1),
+  otherwise **calibrated**. Only an overconfident result opens a shrink study (where it starts and how hard); a
+  calibrated or underconfident result means the big edges on the card come from somewhere else (book prices, goalie
+  switch pricing) and the shrink is NOT added. Betting lines are not used here.
+- **D45 result, 2026-12-18** (ad hoc check on the Drive holdout file and results history; games through 2026-12-06, no code
+  committed). Out-of-sample 1,787 games: slope 0.78 (95% range 0.56-0.99) = **overconfident by the D45 rule**, but only
+  just. Favourites the model gives 55-60% won 52.2% (-2.5 standard errors); 60-65% won 59.6% (pred 62.2%); 65-70% won
+  61.7% (pred 67.1%); 70-75% won 77.6% (pred 72.5%); 75+ won 66.7% of 39 (pred 78%). Split by season: 2025-26 slope 0.59
+  (0.33-0.85, clearly overconfident); 2026-27 to date slope 1.21 (0.80-1.62, fine, 475 games). History 2015-2024 (tuned
+  on, so not a fair test): slope 1.00, every bin within 1.3 standard errors. Reading: the problem lives in one season,
+  not in the heavy-favourite tail (the 75+ bin has only 39 games). A shrink is NOT added yet; next step is the
+  where-and-how-hard study on heavy favourites with the 2026-27 games added as they finish, rule written first.
+- **D46. 2026-12-18, Ryne - Does a lineup change explain why the market moves away from us? (rule written before any
+  lineup data was pulled or compared).** Why: the engine rates teams, not skaters, so it cannot see injuries or
+  scratches (D45 audit). Data limit: the card saved only DailyFaceoff's starting-goalie page, so no lineup was stored at
+  bet time. So lineups are rebuilt after the fact from the NHL box scores (who dressed, ice time).
+  **Absence load** for a team in a game = the share of its usual top-10 skaters' ice time that did not dress: usual =
+  the 6 forwards and 4 defencemen with the most total ice time in that team's previous 10 games; each one's weight is
+  their share of those ten players' total ice time; load = sum of the weights of those who did not dress.
+  **Primary test (all games with a morning and a close snapshot in our odds log, Dec 8-16, expected 80+):** correlate
+  (home load - away load) with the move in Pinnacle's no-vig home chance from the first snapshot of the day to the last
+  snapshot before the start (Pearson r, 95% range by Fisher z). **Worth building a lineup adjustment:** r <= -0.25 with
+  the 95% range below 0 (more home absences, home chance falls). **Not worth it now:** |r| < 0.15, or fewer than 60
+  games. In between: keep logging and rerun in four weeks. **Secondary, report only (cannot decide anything, about 15
+  plays):** average closing-line value for plays where our side had load above 0.05 versus the rest. Known limit: an
+  absence known before the morning snapshot is already in that price, so it adds noise and makes the test conservative.
+- **D46 result, 2026-12-18 (ad hoc check, no code committed; box scores from the NHL feed, odds log from Drive).**
+  Primary test: 65 games (Dec 8-16) had two or more odds snapshots and a box-score lineup. r = -0.47, 95% range
+  -0.64 to -0.25 (rule: worth building if r <= -0.25 and the range is below 0) = **PASS, worth building**. Size: each
+  0.10 of extra home absence load (about one top-six forward or top-four defenceman) moved Pinnacle's home chance down
+  about 1.5 points on average. Robustness (looked at after the main result, not a decision): Pinnacle at both ends only
+  (35 games) r = -0.38 (-0.64 to -0.06); first price from the median of books (30 games) r = -0.53; dropping the three
+  biggest absences r = -0.43. Caveats: 16 of the 81 games with two snapshots did not match a box score and were not
+  chased; average gap between snapshots was 21 hours, so the move holds all news, not only lineups; 30 of the 65 starts
+  came from the median of books because Pinnacle was missing that morning. Secondary (report only, 14 plays with a
+  close): only 3 plays had our own side missing a top player (mean closing-line value -4.7%) against 11 without
+  (-2.7%), so lineup news explains at most a small part of our negative closing-line value so far.
+- **D47. 2026-12-18, Ryne - Player-based model: what counts as a pass (written before any backtest number was looked at).**
+  Design: `docs/superpowers/specs/2026-12-18-player-model-design.md`. Ryne's choices: if it passes, the card switches to
+  it (on the branch, not merged to main); same bar as before; 2015 to now; report both lineup versions.
+  **What is compared:** the same engine with and without the new layers, same inputs (starters from box scores for both),
+  all other settings fixed at `ratings.json`, log loss from the quick analytic win chance (as in D25/D40).
+  **Searches (tuning seasons 2015-2022 only):** Layer 1 over K in {300, 900, 2700} minutes and lambda in {0, .25, .5, .75, 1};
+  then Layer 2 on top of the kept Layer 1 over beta in {0, .5, 1, 2}, once for actual lineups and once for projected.
+  Best = lowest tuning log loss. **Keep rule (D25, unchanged):** a layer is kept if it lowers tuning log loss by at least
+  0.0005 AND does not raise log loss on the check seasons (2023-2024) by more than 0.0005, each against the model without that layer.
+  **Report only (decides nothing):** log loss and calibration slope by Oct-Nov vs Dec-Apr, and by first 40 games of a season.
+  **Final grade (once, after the keep decisions):** 2025-26 and 2026-27 to date, with the D43 shrink applied to both
+  models alike. **Card switch rule:** Layer 1 kept AND graded log loss not worse than today's model by more than 0.0005.
+  Layer 2 is never switched into the card (no live lineup feed); its result is reported either way. If nothing is
+  kept, the card stays as it is and the report says so. Nothing is re-fitted after the grade.
+- D47 amendment, 2026-12-18, before any backtest was run: the rule did not say what Layer 2 uses if Layer 1 is not kept.
+  Then Layer 2 runs with lambda = 0 and K = 900 (the middle value). If Layer 1 is kept, Layer 2 uses Layer 1's winning K and lambda.
+  Seasons whose box scores are missing for a game get lineup difference 0 for that game and the count is reported.
+- **D47 result, 2026-12-18** (study `scripts/studies/player_model.py`, 6 minutes, all 14,062 box scores 2015-2026 and MoneyPuck
+  skater files 2008-2026). Today's model reproduced the D43 tuning number (0.66541 vs 0.66539). **Layer 1 (roster-based
+  season start): DROPPED**: best was K 300, lambda 0.25, tuning 0.66551 vs 0.66541 (worse by 0.0001); more roster weight
+  only hurt (lambda 1: 0.6671 to 0.6687). **Layer 2 (lineup value from player ratings): DROPPED** both ways: actual lineups
+  worse at every beta (0.66583 to 0.66779); projected lineups best beta 1: tuning +0.00011 (bar 0.0005), check +0.00061.
+  Grade (1,793 games, D43 shrink on): today's 0.68020, layer 1 identical (off), projected lineups 0.67964, actual 0.68123.
+  **Card switch: NO, the card stays as it is.** Why the actual-lineup version fails (found by a sanity check after the
+  run, not tuned on): player value treats a replacement as league average, so a missing below-average depth skater looks
+  like an improvement (correlation of lineup difference with home goal margin -0.058, wrong sign), while a rating-free
+  share of a team's usual top-10 ice time that is missing has the right sign (-0.061; home depleted 0.06 goal margin,
+  away depleted 0.46, neither 0.25).
+- **D48. 2026-12-18 - Follow-up, EXPLORATORY, not part of D47 (written before this variant was run).** Disclosure: the
+  direction of the rating-free absence measure over all of 2015-2024 was seen in the sanity check above; the size of any
+  gain in log loss was not. Variant: `c = -load`, load = share (weighted by ice time) of the team's usual top-10 skaters
+  (previous 10 games, as in D46) who are not in the lineup, tonight's (actual) or last game's (projected). Layer 1 off.
+  beta in {0.1, 0.2, 0.4, 0.8} (smaller than D47's because load is already 0 to 0.2; D46 put 0.10 of load at about 1.5
+  points of win chance). Same keep rule (tuning gain >= 0.0005 and check not worse by more than 0.0005, each vs beta 0),
+  tuning 2015-2022, check 2023-2024, then the same grade on 2025-26 and 2026-27 to date with the D43 shrink on both.
+  Whatever the result, it does not change the card (no live lineup feed); a kept result only says a lineup feed is worth building.
+- **D48 result, 2026-12-18 (exploratory).** Absence load, actual lineups: best beta 0.2, tuning gain +0.00047 (bar 0.0005,
+  missed by 0.00003), check change -0.00060 (better): **DROPPED by the rule**. Projected lineups: beta 0.2, tuning +0.00027,
+  check +0.00038 worse-side but inside the bar: **DROPPED**. Grade (1,793 games, D43 shrink on): today's 0.68020, projected
+  0.68031, actual 0.68026: no gain. The rule was not loosened after seeing the numbers. Card unchanged. Reports:
+  `docs/player_model_report.md`.
+- **D49. 2026-12-18, Ryne - Why is our closing-line value negative? (rules written and committed before any of these
+  numbers was computed).** Known before writing: the 19 logged plays, mean CLV about -3.2% on the 14 with a close, and
+  the model about 6.5 points above Pinnacle's no-vig price on plays (D46 and the coordinator's summary). Nothing below
+  had been run. 14 plays cannot decide anything, so the tests use **every game** the card priced, not only plays.
+  **Data.** Every regular-season game Dec 8-17 with a logged morning goalie projection (goalie_log, 73 games expected).
+  Model price = the card's morning price rebuilt by the card's own code (`price_slate` pricing step, logged starters,
+  only data dated before the game day, 10,000 sims, same seed), as `p_late` (today's model, s_late 1.151) and `p_raw`
+  (same, but no Dec-Apr stretch: s_late 1.0). Sanity check before any test is read: rebuilt `p_late` within 0.02 of
+  `p_model` for the logged plays; if not, stop and report. Market open = fair home chance (card's `fair_and_best`:
+  Pinnacle power no-vig, else median of books) at the first snapshot on or after 10:00 UTC of the game's Central day;
+  close = the last snapshot before the start (as `settle`). Games with no close later than the open are dropped.
+  All slopes on the log-odds scale; 95% ranges by bootstrap over games (2,000 draws, seed 49).
+  **Test A, primary: does the model know something the market does not?** Regress the market's move
+  (close - open) on the model's gap (p_late - open). Slope b = the share of our gap the market moves toward us.
+  b's range entirely above 0 = **model adds information** (and b is the most a blend should weight the model);
+  range covering 0 = **no evidence the model adds anything beyond the morning price**; entirely below 0 = **worse than
+  nothing**. Fewer than 50 games = no verdict.
+  **Test B: is the model too spread out compared with the market (the Dec-Apr stretch lead)?** Regress the model's
+  log-odds about the home rate on the close's (logit p - h, no intercept), once for p_late and once for p_raw. k > 1
+  means the model calls favourites stronger than the market does. **Stretch is a cause** if k for p_late has its range
+  entirely above 1. Report the s that would make k = 1 (information only).
+  **Test C: December carryover.** Per team, form change = this season's xG share to date minus last season's (5-on-5
+  not required; team_games xg_for / (xg_for + xg_against)), game value = home change - away change. Correlate it with
+  the gap (p_late - close). **Carryover is a cause** if r <= -0.25 with the range below 0 (model leans on teams that
+  were better last year than they are now). |r| < 0.15 = not a cause; between = unclear.
+  **Test D, report only: selection.** Mean CLV and mean (close - open) toward our side for every game's model-preferred
+  side, by size of the gap (p_late - open) in thirds. Under "the gap is mostly model error", the biggest-gap third has
+  the worst CLV.
+  **Test E, report only (Ryne's ask): favourites.** The 19 plays split by the bet side's price (favourite vs underdog)
+  and model chance (<45, 45-55, 55-65, 65+%): count, won, units, mean CLV, mean gap. On all games: mean gap (p_late -
+  close, toward the home side) by the market's home chance in bins (<40, 40-50, 50-60, 60+).
+  **Card change rule.** Only one change may be made from this study: s_late 1.151 -> 1.0. It is made only if **all**
+  hold: Test B says the stretch is a cause; k for p_raw is closer to 1 than for p_late; and on outcomes, Dec-Apr games of
+  2023-24 (history file) and of 2025-26 + 2026-27 to date (holdout file) both have log loss with s_late 1.0 not worse
+  than with 1.151 by more than 0.0005 (s_early unchanged). Blending toward the market is not made by this study: D44
+  and the design forbid lines as model inputs, so a blend is a rule change for Ryne to decide; the report gives b.
+  Post-hoc splits that are not listed here are labelled **exploratory** and decide nothing.
+- D49 amendment, 2026-12-18, written after the sanity check failed and before any Test A-E number was computed: the
+  rebuilt price missed the card by up to 0.08 on 4 of 18 plays (DET Dec 12, LAK Dec 12, CBJ Dec 13, BUF Dec 15), every
+  one a team that played the night before. Rebuilding with the tables cut one day earlier (yesterday's games missing)
+  matches every play from Dec 9 on within 0.012; Dec 8 (card run at 19:48 UTC, by hand) matches the full tables. So
+  **the 5:13 a.m. card has been pricing with tables that do not yet hold last night's games** (the data job finishes
+  before the card starts, so the source had not posted them yet): a team on a back-to-back is priced as rested, its
+  last result is missing, and the goalie fallback cannot see who started last night. Changes to the plan: (1) "the
+  card's price" in Tests A-E = the rebuild with the one-day lag for Dec 9-17 (as the card saw it) and full tables for
+  Dec 8; (2) every test is also reported on the full-table price ("fresh"), report only; (3) new **Test F**: on games
+  where either team played the day before, is the fresh price closer to the Pinnacle close than the card's price
+  (mean absolute log-odds gap, card minus fresh, bootstrap range entirely above 0 = **the stale tables cost us**);
+  (4) the card change rule is unchanged for s_late; a fix for the stale tables is a data bug fix, made with its own
+  test, not a model change.
+- **D49 result, 2026-12-18** (study `scripts/studies/clv_diagnosis.py`, 67 games Dec 8-17 with a model price, an open and
+  a later close; 63 opens and 66 closes from Pinnacle). Sanity after the amendment: card price rebuilt within 0.011 on all
+  18 plays. **Test A (primary): b = -0.14 (95% range -0.25 to -0.03) = worse than nothing**: when the model disagrees
+  with Pinnacle's morning price, the close moves a little further away from the model, not toward it (fresh price, report
+  only: -0.13). **Test B: stretch NOT a cause** on the card's price (k 1.08, range 0.97-1.19); on the fresh price (report
+  only) k 1.13 (1.03-1.24). **Test C: carryover not a cause** (r 0.13, range -0.08 to 0.34). **Test D (report only):**
+  mean CLV -2.8% / -3.9% / -5.1% for the small / middle / big gap thirds. **Test E (report only):** favourites 12 plays,
+  6 won, -3.16 units, CLV -3.1%; underdogs 6 plays, 2 won, -1.68 units, CLV -3.0%: no favourite-specific CLV problem.
+  **Test F: not shown** (15 back-to-back games; card 0.197 vs fresh 0.234 log-odds from the close, range of the
+  difference -0.150 to 0.077). **Card change rule: NO** (Test B failed on the card's price), even though s_late 1.0 had
+  lower log loss on outcomes in both checks (2023-24 Dec-Apr -0.0011, 2025-27 holdout Dec-Apr -0.0020); the rule is not
+  loosened after the fact. Exploratory (decides nothing): betting **every** side at the best US price at the open gives
+  CLV -3.4% (134 sides), the same as our plays (-3.2%): the plays do no better than picking sides at random, and the
+  -3% is mostly the US books' margin over Pinnacle's no-vig price. Goalie projections right 93 of 146 (DailyFaceoff
+  unconfirmed 59 of 100, confirmed 18 of 20, fallback 16 of 26). The data bug fix for the missing last-night games is in its
+  own pull request (card change, not a model change).
+  Report: `docs/clv_diagnosis_report.md`.
 - D44 amendment 4, 2026-12-18, Ryne (keep the early card, skip no games; found in the D49 study on the study branch):
   the 5:13 a.m. tables do not yet hold last night's games, so a back-to-back team was priced as rested. (1) Before
   pricing, the card reads last night's final scores from the NHL feed and fills in any game the tables lack (goals,
