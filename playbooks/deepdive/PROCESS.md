@@ -102,7 +102,7 @@ Add cases as they appear.
 
 These jobs are started by two Claude scheduled tasks, "NHL morning card" (5:13 a.m.: data job, then card job, then a phone summary) and "NHL closing-line snapshots", because GitHub's own schedule runs hours late (D44 amendment 2).
 
-The next morning's `card` run settles yesterday's plays and works out closing-line value (CLV: did the price move our way after we bet). If the close is not later than the bet's own snapshot, CLV is left blank with a note, and averages skip it. Each settled play records whether its close came from Pinnacle or the median of books.
+The next morning's `card` run settles yesterday's plays and works out closing-line value (CLV: did the price move our way after we bet). If the close is not later than the bet's own snapshot, CLV is left blank with a note, and averages skip it. A bet whose goalie alert suggested a cashout (`alert_sent` is filled in the bet log) is left out of the record, CLV averages and the go-live test, but its row stays in the log (D51). Each settled play records whether its close came from Pinnacle or the median of books.
 
 **The rules in plain words (D44):**
 - Goalies: the starting-goalie page on DailyFaceoff. If a team is missing, we use the goalie with the most starts in the team's last 10 games (or the other goalie if he started yesterday). Morning goalies are "unconfirmed"; the card says so.

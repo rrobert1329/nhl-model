@@ -456,6 +456,31 @@ def test_alert_when_our_teams_starter_is_replaced_and_it_hurts(data, monkeypatch
     assert "ALERT:" not in rc2 and "changed" in rc2
 
 
+def test_alerted_bet_is_left_out_of_the_record_but_stays_in_the_log(data, monkeypatch, one_play):
+    # D51 (Ryne): an alert that suggests a cashout takes the bet off the record; the row stays for auditing
+    _recheck_with(data, monkeypatch, "TOR", one_play.p_model - 0.10)
+    monkeypatch.setattr(C, "fetch_results", lambda d: pd.DataFrame(dict(game_id=[9001], home_goals=[4], away_goals=[2])))
+    gg = pd.read_parquet(data / "work" / "goalie_games.parquet")
+    lines, log = C._yesterday(TODAY + timedelta(days=1), gg, [])
+    assert log.result.iloc[0] == "win" and P.cashed_out(log).tolist() == [True]
+    assert any("TOR" in x and "cashed out" in x for x in lines)
+    assert not any("All settled plays" in x for x in lines)
+
+
+def test_rerun_keeps_a_cashed_out_bet_and_does_not_bet_the_game_again(data, monkeypatch, one_play):
+    log = pd.read_parquet(data / "work" / "bet_log.parquet").assign(alert_sent="TOR=99/True")
+    log.to_parquet(data / "work" / "bet_log.parquet", index=False)
+    assert C.run("morning", TODAY, now=MORNING) == 0
+    after = pd.read_parquet(data / "work" / "bet_log.parquet")
+    assert list(after.game_id) == [9001] and P.cashed_out(after).all()
+    card = (data / "cards" / f"card_{TODAY}.md").read_text()
+    assert "PLAY TOR" not in card and "cashed out earlier today" in card
+
+
+def test_cashed_out_with_an_older_log_is_all_false():
+    assert P.cashed_out(pd.DataFrame(dict(units=[1.0, -1.0]))).tolist() == [False, False]
+
+
 def test_no_alert_when_the_change_helps_our_bet(data, monkeypatch, one_play):
     # D50 (Ryne): the other team's starter sitting is fine; only a change that lowers our side's chance alerts
     log, rc = _recheck_with(data, monkeypatch, "MTL", one_play.p_model + 0.10)

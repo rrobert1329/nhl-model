@@ -644,3 +644,12 @@ source and bet rules"); Ryne asked that these be set by data or research.**
   and opposing goalie, whether its own is confirmed and when it was checked (`goalie_close`, `opp_goalie_close`,
   `goalie_close_confirmed`, `goalie_checked_at` in the bet log); the last check before the start is the close state.
   The logged play, its CLV and the morning goalie log are never rewritten. The model is unchanged.
+- D51, 2026-12-22, Ryne (cashed-out bets leave the record): "if an alert suggests a cashout, remove that bet from the
+  betting dashboard and do not count it on the record." Rule: a bet whose goalie watch alert was sent (`alert_sent`
+  filled in the bet log; D50 fills it only when it prints "Consider cashing out") counts as cashed out, for good, even
+  if the goalie news later reverses. The row stays in the bet log and is still graded, for auditing, but it is left out
+  of every record: win/loss, units, CLV and the go-live test. The dashboard skips it too (betting-dashboard D40). A
+  re-run of the morning card keeps the row and does not bet that game again that day. It applies to alerts already sent:
+  PHI 12-21, and STL, DET and NJD 12-22. Caveat: the record leaves out what a cashout cost, and drops bets only after
+  news hurt them, so average CLV reads a little better than the picks as made. Undo: remove `cashed_out` from
+  `nhl/card/plays.py`.
