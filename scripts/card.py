@@ -15,7 +15,7 @@ import pandas as pd
 from nhl import settings
 from nhl.card.goalies import _starters, fetch_dailyfaceoff, parse_dailyfaceoff, project, score_projections
 from nhl.card.odds import fair_and_best, fetch_odds, odds_table
-from nhl.card.plays import LOG_COLS, american_to_decimal, append_day, plays, settle
+from nhl.card.plays import LOG_COLS, american_to_decimal, append_day, cashed_out, plays, settle
 from nhl.card.slate import price_slate, slate, split_unknown_venues
 from nhl.engine.ratings import RatingParams, _norm_id
 from nhl.ingest.nhl_api import fetch_json, parse_scores
@@ -243,12 +243,16 @@ def _yesterday(day, gg, warns) -> tuple[list, object]:
                 if r.result == "open":
                     lines.append(f"{r.team} at {_am(r.american)} ({r.date}): no final score yet, still open.")
                     continue
+                if pd.notna(getattr(r, "alert_sent", None)):
+                    lines.append(f"{r.team} at {_am(r.american)} ({r.date}): cashed out after a goalie alert, not "
+                                 "counted in the record.")
+                    continue
                 clv = (f", no closing-line value ({r.clv_note})" if pd.isna(r.clv) else
                        f", closing-line value {100 * r.clv:+.1f}% (close from {r.close_source})")
                 lines.append(f"{r.team} at {_am(r.american)} ({r.date}): {r.result}, {r.units:+.2f} units{clv}.")
         except Exception as e:
             warns.append(f"Could not settle earlier plays ({e}); they stay open.")
-    done = log[log.result.isin(["win", "loss"])] if log is not None else []
+    done = log[log.result.isin(["win", "loss"]) & ~cashed_out(log)] if log is not None else []
     if len(done):
         lines.append(clv_summary(done))
     glog, yday = _read("goalie_log.parquet"), day - timedelta(days=1)
@@ -310,6 +314,11 @@ def morning(day, now=None) -> int:
             new = plays(priced, fb, starters)
             if hold:
                 new = new.iloc[:0]
+            if bet_log is not None:  # D52: a bet cashed out today is not placed again
+                out_ids = bet_log.game_id[cashed_out(bet_log) & (pd.to_datetime(bet_log.date).dt.date == day)]
+                for r in new[new.game_id.isin(out_ids)].itertuples():
+                    warns.append(f"{r.away} @ {r.home}: a bet here was cashed out earlier today, so no new play.")
+                new = new[~new.game_id.isin(out_ids)].reset_index(drop=True)
         _write(append_day(bet_log, new, day, keep), "bet_log.parquet")
     names = {_norm_id(i): n for i, n in zip(gg.goalie_id, gg.goalie_name)}
     out = settings.DATA_DIR / "cards"
