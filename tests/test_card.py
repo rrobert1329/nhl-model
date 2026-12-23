@@ -4,6 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from nhl.card import cashouts as K
 from nhl.card import plays as P
 from nhl.card import slate as S
 from tests.test_ratings import NO_ADJ, build
@@ -571,3 +572,68 @@ def test_close_appends_snapshot_only(data, monkeypatch):
     assert C.run("close", TODAY) == 0
     log = pd.read_parquet(data / "work" / "odds_log.parquet")
     assert len(log) == 16 and not (data / "cards").exists()
+
+
+# --- the cash-out record (D53) ---
+
+def _cash(data):
+    return pd.read_csv(data / "work" / "nhl_cashouts.csv")
+
+
+def test_first_alert_is_kept_and_status_follows_the_goalie(data, monkeypatch, one_play):
+    _recheck_with(data, monkeypatch, "TOR", one_play.p_model - 0.10)
+    r = _cash(data).iloc[0]
+    assert (r.team, r.result, r.confirmed_at_alert, r.goalie_status) == ("TOR", "open", True, "confirmed")
+    assert "TOR goalie changed" in r.goalie_change and r.alert_at.startswith("2026-12-08T22:45")
+    assert abs(r.p_after - (one_play.p_model - 0.10)) < 1e-3 and pd.isna(r.saved_units)
+    # a later check: TOR's morning goalie is back (only BOS differs). The alert's numbers stay, the status changes
+    _recheck_with(data, monkeypatch, "BOS", 0.5, now="2026-12-08T23:15:00Z")
+    r2 = _cash(data).iloc[0]
+    assert r2.goalie_status == "reversed" and r2.alert_at == r.alert_at and r2.p_after == r.p_after
+    # after the start the last status before it stays
+    _recheck_with(data, monkeypatch, "TOR", 0.1, now="2026-12-09T00:30:00Z")
+    assert _cash(data).goalie_status.iloc[0] == "reversed"
+
+
+def test_bets_without_an_alert_are_not_in_the_cashout_record(data, monkeypatch, one_play):
+    assert _cash(data).empty
+    _recheck_with(data, monkeypatch, "MTL", one_play.p_model + 0.10)
+    assert _cash(data).empty
+
+
+def test_goalie_status():
+    am = {"DET": 1, "TOR": 5}
+    f = lambda now, key="DET=2/False": K.goalie_status(key, now, am)  # noqa: E731
+    assert f({"DET": (2, True)}) == "confirmed" and f({"DET": (2, False)}) == "not confirmed"
+    assert f({"DET": (1, True)}) == "reversed" and f({"DET": (3, True)}) == "changed again"
+    assert f({"DET": (2, True), "TOR": (5, True)}, "DET=2/True;TOR=6/True") == "changed again"
+
+
+def test_settled_cashout_compares_holding_with_cashing_out(data, monkeypatch, one_play):
+    _recheck_with(data, monkeypatch, "TOR", one_play.p_model - 0.10)
+    monkeypatch.setattr(C, "fetch_results", lambda d: pd.DataFrame(dict(game_id=[9001], home_goals=[4], away_goals=[2])))
+    gg = pd.read_parquet(data / "work" / "goalie_games.parquet")
+    lines, _ = C._yesterday(TODAY + timedelta(days=1), gg, [])
+    assert any("if held: win" in x for x in lines) and any("Goalie cash-outs so far" in x for x in lines)
+    assert C.cashout(TODAY, "tor", 50, 46) == 0
+    r = _cash(data).iloc[0]
+    assert r.cash_source == "logged" and abs(r.cash_units + 0.08) < 1e-9
+    assert abs(r.saved_units - (-0.08 - (one_play.decimal - 1))) < 1e-3
+    assert C.cashout(TODAY, "BOS", 50, 46) == 1 and C.cashout(TODAY, "TOR", 0, 46) == 1        # nothing saved
+
+
+def test_the_four_early_alerts_are_backfilled():
+    # real results from the 12-23 bet log
+    log = pd.DataFrame([dict(date="2026-12-22", game_id=g, home="H", away="A", team=t, american=100, book="b", p_model=.6,
+                             ev=.12, result=res, units=u, clv=c, alert_sent="x")
+                        for g, t, res, u, c in ((2026020587, "PHI", "loss", -1.0, -.0566), (2026020590, "STL", "win", 2.0, -.0635),
+                                                (2026020595, "DET", "win", .6579, -.0276), (2026020592, "NJD", "loss", -1.0, -.0531))])
+    t = K.table(K.with_cash_cols(log)).set_index("team")
+    assert list(t.goalie_status) == ["confirmed", "confirmed", "reversed", "reversed"]
+    assert list(t.confirmed_at_alert) == [True, False, False, False] and set(t.cash_source) == {"estimate"}
+    assert abs(t.saved_units["NJD"] - (1 - .0531)) < 1e-9 and t.saved_units["STL"] < 0
+    s = K.summary(t)
+    assert "4 settled" in s and "2 won, 2 lost, +0.66 units" in s and "cost about 0.86 units" in s
+    # a second pass changes nothing, and a missing closing value leaves the comparison blank instead of guessing
+    pd.testing.assert_frame_equal(K.table(K.with_cash_cols(K.with_cash_cols(log))).set_index("team"), t)
+    assert K.table(K.with_cash_cols(log.assign(clv=float("nan")))).saved_units.isna().all()

@@ -1,7 +1,9 @@
 """The daily card (D44). `morning`: settle yesterday's open plays, score yesterday's goalie projections, then
 price tonight's games, take an odds snapshot, pick the plays and write cards/card_<date>.md. `close`: only add an
 odds snapshot to work/odds_log.parquet (a game's closing line = the last snapshot before it starts). `recheck`: the goalie watch (D50): flag plays whose starting goalie changed and print ALERT lines.
+`cashout`: save what a sportsbook paid on a bet that was cashed out after a goalie alert (D53).
 Usage: python -m scripts.card morning|recheck|close [--date YYYY-MM-DD]   (date defaults to today in Central time)
+       python -m scripts.card cashout --date YYYY-MM-DD --team DET --stake 50 --cash 46
 Exit 1 if today's data report says BLOCK (no card is written).
 """
 import argparse
@@ -13,6 +15,7 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 
 from nhl import settings
+from nhl.card.cashouts import goalie_status, summary, table, with_cash_cols
 from nhl.card.goalies import _starters, fetch_dailyfaceoff, parse_dailyfaceoff, project, score_projections
 from nhl.card.odds import fair_and_best, fetch_odds, odds_table
 from nhl.card.plays import LOG_COLS, american_to_decimal, append_day, cashed_out, plays, settle
@@ -118,6 +121,13 @@ def _read(name):
 def _write(df, name):
     settings.WORK_DIR.mkdir(parents=True, exist_ok=True)
     df.to_parquet(settings.WORK_DIR / name, index=False)
+
+
+def _write_log(log):
+    """Save the bet log and, next to it, the cash-out record made from it (D53)."""
+    log = with_cash_cols(log)
+    _write(log, "bet_log.parquet")
+    table(log).to_csv(settings.WORK_DIR / "nhl_cashouts.csv", index=False)
 
 
 def blocked(day) -> bool:
@@ -238,14 +248,14 @@ def _yesterday(day, gg, warns) -> tuple[list, object]:
             res = pd.concat([fetch_results(d) for d in sorted(pd.to_datetime(due.date).dt.date.unique())])
             log = settle(log, res, _read("odds_log.parquet") if _read("odds_log.parquet") is not None
                          else pd.DataFrame(columns=["game", "taken_at"]), day)
-            _write(log, "bet_log.parquet")
+            _write_log(log)
             for r in log.loc[due.index].itertuples():
                 if r.result == "open":
                     lines.append(f"{r.team} at {_am(r.american)} ({r.date}): no final score yet, still open.")
                     continue
                 if pd.notna(getattr(r, "alert_sent", None)):
                     lines.append(f"{r.team} at {_am(r.american)} ({r.date}): cashed out after a goalie alert, not "
-                                 "counted in the record.")
+                                 f"counted in the record (if held: {r.result}, {r.units:+.2f} units).")
                     continue
                 clv = (f", no closing-line value ({r.clv_note})" if pd.isna(r.clv) else
                        f", closing-line value {100 * r.clv:+.1f}% (close from {r.close_source})")
@@ -255,6 +265,9 @@ def _yesterday(day, gg, warns) -> tuple[list, object]:
     done = log[log.result.isin(["win", "loss"]) & ~cashed_out(log)] if log is not None else []
     if len(done):
         lines.append(clv_summary(done))
+    cash = summary(table(with_cash_cols(log))) if log is not None else ""
+    if cash:
+        lines.append(cash)
     glog, yday = _read("goalie_log.parquet"), day - timedelta(days=1)
     if glog is not None and (pd.to_datetime(glog.date).dt.date == yday).any():
         actual = _starters(gg)
@@ -319,7 +332,7 @@ def morning(day, now=None) -> int:
                 for r in new[new.game_id.isin(out_ids)].itertuples():
                     warns.append(f"{r.away} @ {r.home}: a bet here was cashed out earlier today, so no new play.")
                 new = new[~new.game_id.isin(out_ids)].reset_index(drop=True)
-        _write(append_day(bet_log, new, day, keep), "bet_log.parquet")
+        _write_log(append_day(bet_log, new, day, keep))
     names = {_norm_id(i): n for i, n in zip(gg.goalie_id, gg.goalie_name)}
     out = settings.DATA_DIR / "cards"
     out.mkdir(parents=True, exist_ok=True)
@@ -382,6 +395,7 @@ def recheck(day, now=None) -> int:
             log.loc[i, ["goalie_close", "goalie_close_confirmed", "opp_goalie_close", "goalie_checked_at"]] = \
                 [_norm_id(g_id), None if g_conf is None else bool(g_conf), _norm_id(o_id), checked]
         todays = log[live & log.game_id.isin(changed)]
+        log = with_cash_cols(log)
     if log is not None and len(todays):
         params, sim = load_models()
         priced = price_slate(games[games.game_id.isin(changed)], now_st[now_st.game_id.isin(changed)], (tg, gg),
@@ -407,11 +421,34 @@ def recheck(day, now=None) -> int:
                               f"Model {r.p_model:.0%} -> {p_new:.0%}, EV {r.ev:+.0%} -> {ev_new:+.0%}. "
                               "Consider cashing out.")
                 log.loc[i, "alert_sent"] = key
+                if pd.isna(log.loc[i, "cash_alert_at"]):  # D53: the first alert is when Ryne would cash out
+                    log.loc[i, ["cash_alert_at", "cash_alert_key", "cash_alert_who", "cash_p_new", "cash_ev_new"]] = \
+                        [checked, key, who, p_new, ev_new]
     if log is not None:
-        _write(log, "bet_log.parquet")
+        cur = {t: (_norm_id(g), bool(c)) for t, g, c in zip(cmp.team, cmp.goalie_id_now, cmp.confirmed_now)}
+        was = {t: _norm_id(g) for t, g in zip(cmp.team, cmp.goalie_id_am)}
+        for i in log.index[live.to_numpy() & log.cash_alert_key.notna()]:  # the last check before the start stays
+            log.loc[i, "cash_status"] = goalie_status(log.cash_alert_key[i], cur, was)
+        _write_log(log)
     lines += [""] + alerts + [f"WARN: {w}" for w in warns]
     (out / f"recheck_{day}.md").write_text("\n".join(lines))
     print("\n".join(lines))
+    return 0
+
+
+def cashout(day, team: str, stake: float, cash: float) -> int:
+    """Save what the sportsbook paid (`cash`, for a bet of `stake`) on a bet that had a cash-out alert (D53)."""
+    log = _read("bet_log.parquet")
+    hit = (log.index[cashed_out(log) & (pd.to_datetime(log.date).dt.date == day) & (log.team == team.upper())]
+           if log is not None else [])
+    if len(hit) != 1 or not (stake > 0 and cash >= 0):
+        print(f"Nothing saved: {len(hit)} cash-out alerts found for {team} on {day} (need 1), stake {stake} (above 0), "
+              f"cash {cash} (0 or more).")
+        return 1
+    log = with_cash_cols(log)
+    log.loc[hit[0], "cash_returned"] = cash / stake
+    _write_log(log)
+    print(f"Saved: {team.upper()} on {day} cashed out for {cash:.2f} on a {stake:.2f} bet ({cash / stake - 1:+.2f} units).")
     return 0
 
 
@@ -421,9 +458,16 @@ def run(mode: str, day, now=None) -> int:
 
 def main() -> None:
     p = argparse.ArgumentParser(description="NHL daily card (D44).")
-    p.add_argument("mode", choices=["morning", "recheck", "close"])
+    p.add_argument("mode", choices=["morning", "recheck", "close", "cashout"])
     p.add_argument("--date", type=date.fromisoformat, default=datetime.now(CT).date())
+    p.add_argument("--team", help="cashout only: the team you bet on, like DET")
+    p.add_argument("--stake", type=float, help="cashout only: what you bet")
+    p.add_argument("--cash", type=float, help="cashout only: what the book paid you back in total")
     a = p.parse_args()
+    if a.mode == "cashout":
+        if None in (a.team, a.stake, a.cash):
+            p.error("cashout needs --team, --stake and --cash")
+        sys.exit(cashout(a.date, a.team, a.stake, a.cash))
     sys.exit(run(a.mode, a.date))
 
 

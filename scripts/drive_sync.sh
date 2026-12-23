@@ -49,7 +49,7 @@ case "${1:-}" in
     ;;
   push-card) # card outputs and the three logs
     push cards
-    push work --include bet_log.parquet --include goalie_log.parquet --include odds_log.parquet
+    push work --include bet_log.parquet --include nhl_cashouts.csv --include goalie_log.parquet --include odds_log.parquet
     push raw/dailyfaceoff
     ;;
   pull-close) # the close snapshot reads only the odds log, so the snapshot is taken fast
@@ -62,7 +62,7 @@ case "${1:-}" in
     pull work --include bet_log.parquet --include goalie_log.parquet --include team_games.parquet --include goalie_games.parquet
     ;;
   push-watch) # bet log (re-check notes, goalie at close, alerts sent) and the re-check card
-    push work --include bet_log.parquet
+    push work --include bet_log.parquet --include nhl_cashouts.csv
     push cards --include "recheck_*.md"
     ;;
   *) echo "usage: drive_sync.sh pull|push|pull-study|push-results|pull-card|push-card|pull-close|push-close|pull-watch|push-watch" >&2; exit 2 ;;

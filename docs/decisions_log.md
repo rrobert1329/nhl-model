@@ -706,3 +706,17 @@ Numbering note (2026-12-22): this rule was D49 on its branch; renamed D51 when m
   PHI 12-21, and STL, DET and NJD 12-22. Caveat: the record leaves out what a cashout cost, and drops bets only after
   news hurt them, so average CLV reads a little better than the picks as made. Undo: remove `cashed_out` from
   `nhl/card/plays.py`.
+
+- D53, 2026-12-23, Ryne (cash-out record): "I'd like to keep a record of the cash outs due to different goalie projections
+  to see if the cashouts are saving me." Every bet with a goalie cash-out alert (D52's `cashed_out`) goes in a separate
+  record, `work/nhl_cashouts.csv`, rebuilt from the bet log each time the log is saved. Rule: (1) the cash-out moment is
+  the FIRST alert; its time, goalie change, new model chance and EV are saved then and never rewritten. Every later
+  check before the start updates only `cash_status`: confirmed, not confirmed, reversed (the morning goalie is back) or
+  changed again. (2) Held result = the bet's own settled units, 1 unit flat at the logged price. (3) Cash-out profit =
+  what the book paid / stake - 1 when Ryne logs it (`cashout` workflow); otherwise an estimate, the bet's fair value at
+  the close (price taken x no-vig closing chance - 1, the same number as CLV). A book usually pays less, and the close
+  is later than the alert, so the estimate leans toward cashing out. Neither known = blank, not guessed.
+  (4) saved = cash-out profit - held profit. Every alerted bet is assumed cashed out. The main record, CLV and the
+  go-live test are unchanged (D52), and this record decides nothing by itself: one bet swings it by a unit or more, so
+  it needs many bets before it says anything. The four alerts already sent (PHI 12-21; STL, DET, NJD 12-22) are filled
+  in from the goalie-watch job logs, whole percents only; all four had already settled when this was written.

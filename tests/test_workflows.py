@@ -73,3 +73,13 @@ def test_goalie_watch_workflow():
     sync = (WF.parents[1] / "scripts" / "drive_sync.sh").read_text()
     part = sync[sync.index("  pull-watch)"):sync.index("  *)")]
     assert "bet_log.parquet" in part and "goalie_log.parquet" in part and "recheck_" in part
+
+
+def test_cashout_workflow():
+    wf = load("cashout.yml")
+    assert set(wf["on"]["workflow_dispatch"]["inputs"]) == {"date", "team", "stake", "cash"}
+    assert wf["concurrency"] == {"group": "card", "cancel-in-progress": False}  # it writes the bet log
+    runs = [s.get("run", "") for s in wf["jobs"]["cashout"]["steps"]]
+    assert not any("${{" in r for r in runs)  # typed-in text never goes straight into a shell command
+    assert runs[-1] == "scripts/drive_sync.sh push-watch" and "scripts/drive_sync.sh pull-watch" in runs
+    assert (WF.parents[1] / "scripts" / "drive_sync.sh").read_text().count("--include nhl_cashouts.csv") == 2

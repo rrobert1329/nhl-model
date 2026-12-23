@@ -1,0 +1,43 @@
+# Save what the sportsbook paid when Ryne cashed out a bet after a goalie alert (D53), so the cash-out record uses the
+# real price instead of an estimate. Run by hand: Actions > cashout > Run workflow, or ask Claude to do it.
+name: cashout
+on:
+  workflow_dispatch:
+    inputs:
+      date: {description: "Card date of the bet, YYYY-MM-DD", type: string, required: true}
+      team: {description: "Team you bet on, like DET", type: string, required: true}
+      stake: {description: "What you bet, like 50", type: string, required: true}
+      cash: {description: "What the book paid you back in total, like 46", type: string, required: true}
+concurrency: {group: card, cancel-in-progress: false}  # writes the bet log, so never at the same time as the card
+jobs:
+  cashout:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      NHL_DATA_DIR: ${{ github.workspace }}/data
+      RCLONE_CONFIG_GDRIVE_TYPE: ${{ secrets.RCLONE_CONFIG_GDRIVE_TYPE }}
+      RCLONE_CONFIG_GDRIVE_SCOPE: ${{ secrets.RCLONE_CONFIG_GDRIVE_SCOPE }}
+      RCLONE_CONFIG_GDRIVE_ROOT_FOLDER_ID: ${{ secrets.RCLONE_CONFIG_GDRIVE_ROOT_FOLDER_ID }}
+      RCLONE_CONFIG_GDRIVE_TOKEN: ${{ secrets.RCLONE_CONFIG_GDRIVE_TOKEN }}
+      RCLONE_CONFIG_GDRIVE_CLIENT_ID: ${{ secrets.RCLONE_CONFIG_GDRIVE_CLIENT_ID }}
+      RCLONE_CONFIG_GDRIVE_CLIENT_SECRET: ${{ secrets.RCLONE_CONFIG_GDRIVE_CLIENT_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12", cache: pip}
+      - run: pip install -r requirements.txt
+      - name: Install rclone
+        run: |
+          T=$(mktemp -d); curl -sSfL -o "$T/r.zip" https://github.com/rclone/rclone/releases/download/v1.68.2/rclone-v1.68.2-linux-amd64.zip
+          unzip -q "$T/r.zip" -d "$T" && sudo install -m 755 "$T"/rclone-*/rclone /usr/local/bin/rclone
+      - name: Pull the bet log from Drive
+        run: scripts/drive_sync.sh pull-watch
+      - name: Save the cash-out price
+        env: # inputs go through variables, never straight into the command line
+          DAY: ${{ inputs.date }}
+          TEAM: ${{ inputs.team }}
+          STAKE: ${{ inputs.stake }}
+          CASH: ${{ inputs.cash }}
+        run: python -m scripts.card cashout --date "$DAY" --team "$TEAM" --stake "$STAKE" --cash "$CASH"
+      - name: Push the bet log and cash-out record to Drive
+        run: scripts/drive_sync.sh push-watch
