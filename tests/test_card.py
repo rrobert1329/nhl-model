@@ -637,3 +637,12 @@ def test_the_four_early_alerts_are_backfilled():
     # a second pass changes nothing, and a missing closing value leaves the comparison blank instead of guessing
     pd.testing.assert_frame_equal(K.table(K.with_cash_cols(K.with_cash_cols(log))).set_index("team"), t)
     assert K.table(K.with_cash_cols(log.assign(clv=float("nan")))).saved_units.isna().all()
+
+
+def test_a_day_without_games_still_writes_the_cashout_record(data):
+    log = pd.DataFrame([dict(date="2026-12-07", game_id=1, home="H", away="A", team="H", american=100, book="b", p_model=.6,
+                             ev=.12, result="loss", units=-1.0, clv=-.05, alert_sent="H=9/True")])
+    (data / "work").mkdir(exist_ok=True)
+    log.to_parquet(data / "work" / "bet_log.parquet", index=False)
+    assert C.run("recheck", TODAY, now=MORNING) == 0
+    assert list(_cash(data).saved_units) == [0.95]
