@@ -364,6 +364,8 @@ def recheck(day, now=None) -> int:
     am = glog[pd.to_datetime(glog.date).dt.date == day] if glog is not None else pd.DataFrame()
     if am.empty:
         (out / f"recheck_{day}.md").write_text("\n".join(lines + ["No morning card for today: nothing to re-check."]))
+        if log is not None:  # days with no games still refresh the cash-out record (D53)
+            _write_log(log)
         return 0
     tg, gg = pd.read_parquet(settings.WORK_DIR / "team_games.parquet"), pd.read_parquet(settings.WORK_DIR / "goalie_games.parquet")
     games, _ = split_unknown_venues(slate(day))
