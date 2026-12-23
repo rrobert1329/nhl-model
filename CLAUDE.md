@@ -51,6 +51,8 @@ Actions; same values as `cbb-model`'s, except the folder id): `RCLONE_CONFIG_GDR
 - **close**: started by the Claude scheduled task "NHL closing-line snapshots" at 4:43, 6:43 and 8:43 p.m. Central: pulls only the odds log, runs `python -m scripts.card close`, saving an odds snapshot.
 - **goalie-watch**: started by the Claude scheduled task "NHL goalie watch" every 30 minutes, 10:08 a.m. to 8:38 p.m. Central (D50): runs `python -m scripts.card recheck` (flags plays whose starting goalie changed since the morning, `cards/recheck_<date>.md`; logs each play's goalie at close). The task sends any `ALERT:` line in the job log to Ryne's phone through the Claude app.
 
+- **cashout**: run by hand (or ask Claude): saves what the sportsbook paid on a bet cashed out after a goalie alert (D53), into the bet log and `work/nhl_cashouts.csv`.
+
 Both use `ODDS_API_KEY` (repo secret) and share one concurrency group so they never write the logs together.
 
 Checklist (needs Ryne; a code session cannot do it):
@@ -69,7 +71,7 @@ Checklist (needs Ryne; a code session cannot do it):
 | Design (origin only, not a living file) | `docs/superpowers/specs/2026-12-04-nhl-model-design.md` |
 | Decisions D1-D14 and later | `docs/decisions_log.md` |
 | The playbook: the one source of truth for the daily card | `playbooks/deepdive/` (`PROCESS.md`, `CHECKS.md`, `NOTES.md`, `toolbox/`) |
-| Daily card | `scripts/card.py`; outputs on Drive: `cards/card_<date>.md`, `work/bet_log.parquet`, `work/goalie_log.parquet`, `work/odds_log.parquet`, `raw/dailyfaceoff/<date>.html`; rules in D44 |
+| Daily card | `scripts/card.py`; outputs on Drive: `cards/card_<date>.md`, `work/bet_log.parquet`, `work/goalie_log.parquet`, `work/odds_log.parquet`, `work/nhl_cashouts.csv` (cash-out record, D53), `raw/dailyfaceoff/<date>.html`; rules in D44 |
 | Code | `nhl/` (`settings.py` = paths, season naming, data-source addresses) |
 | Tests | `tests/` |
 | Data (never in git) | Drive `NHL_Data/`: `raw/` (downloads as received), `work/` (cleaned tables), `reports/` (check reports), `playbook/` (copy of the playbook, with `VERSION.txt`) |
