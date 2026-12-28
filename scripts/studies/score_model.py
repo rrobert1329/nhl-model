@@ -15,7 +15,7 @@ from scipy.optimize import minimize, minimize_scalar
 from nhl import settings
 from nhl.engine import scoretable as st
 from nhl.engine.calibrate import shrink_probs
-from nhl.engine.latergame import fit_time_bands
+from nhl.engine.latergame import fit_pulls_by_goal, fit_time_bands
 from nhl.engine.ratings import RatingParams, expected_goals
 from nhl.grade import bootstrap_share_better, calibration_checks, log_loss
 from scripts.studies import history_run as hr
@@ -118,7 +118,7 @@ def keep(new: dict, old: dict) -> bool:
 
 
 def fit(games, tg, gg, shots, params, sim0, say=print):
-    """Pieces A1, A2, B, C, D in order. Returns (score.json contents, step rows, data, final tables)."""
+    """Pieces A1, A3, A2, B, C, D in order. Returns (score.json contents, step rows, data, final tables)."""
     d = prepare(games, tg, gg, params, range(TUNE_FIRST, CHECK_LAST + 1))
     tune = (d.season <= TUNE_LAST).to_numpy()
     dt = d[tune]
@@ -135,15 +135,17 @@ def fit(games, tg, gg, shots, params, sim0, say=print):
             now = new
             commit()
 
-    # A1: late-game rates by time and by deficit, measured on the tuning shots
-    bands = fit_time_bands(shots[shots.season <= TUNE_LAST], st.BANDS)
-    sim1 = {**sim0, **bands}
-    table1 = lattice(sim1)
+    # A1 then A3: late-game rates measured on the tuning shots
+    ts = shots[shots.season <= TUNE_LAST]
+    for name, part in (("A1 late-game rates by time", fit_time_bands(ts, st.BANDS)),
+                       ("A3 empty-net goals not bunched", fit_pulls_by_goal(ts))):
+        sim1, table1 = {**sim, **part}, lattice({**sim, **part})
 
-    def use_a1():
-        nonlocal sim, table, late
-        sim, table, late = sim1, table1, bands
-    step("A1 late-game rates by time", "measured", measure(tables(d, sim1, sp, table1)[0], d), use_a1)
+        def use():
+            nonlocal sim, table
+            sim, table = sim1, table1
+            late.update(part)
+        step(name, "measured", measure(tables(d, sim1, sp, table1)[0], d), use)
 
     # A2: tie weight
     real = (dt.reg_h == dt.reg_a).to_numpy()
@@ -194,7 +196,7 @@ def realism(d, p, h, a, sim, shots) -> list:
     total = np.add.outer(np.arange(st.N), np.arange(st.N))
     diff = np.abs(np.subtract.outer(np.arange(st.N), np.arange(st.N)))
     real_t, real_m = d.reg_h + d.reg_a, (d.reg_h - d.reg_a).abs()
-    en = 1 - st.regulation_table(h, a, sim, no_en_goal=True).sum((1, 2))
+    en = st.regulation_table(h, a, sim, split=True)[1].sum((1, 2))
     L = ["| | Real | Model |", "|---|---|---|",
          f"| Tied after 60 minutes | {(real_m == 0).mean():.1%} | {st.three_way(p)[:, 1].mean():.1%} |",
          f"| Late empty-net goal (leader up 1-3, last 5 minutes) | {d.game_id.isin(real_en_games(shots)).mean():.1%} | "

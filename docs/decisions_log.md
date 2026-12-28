@@ -794,3 +794,8 @@ Numbering note (2026-12-22): this rule was D49 on its branch; renamed D51 when m
   gone in. New measured piece **(A3)**, no knob to tune: at most one empty-net goal a minute, and separate measured
   pull shares for before and after the game's first late empty-net goal. Order: A1, A3, A2, B, C, D, same keep rule, every later piece
   refitted. Nothing else is added before the holdout is scored.
+- **D54 final fit, 2026-12-28, committed before the holdout is scored** (`nhl/params/score.json`). Tuning score log loss
+  3.73510 -> 3.72600, check 3.80741 -> 3.79801. Kept: A1; A3; A2 (tie weight 1.088); B (level 1.008, keep 0.588); D (gap
+  0.701 in October-November, 0.972 after). Dropped: C, rating uncertainty (best spread is 0). Realism bar (D41) on the tuning
+  seasons: ties 22.6% vs 22.6% real, pass; average total 5.72 vs 5.72, pass; games with a late empty-net goal 24.3% vs
+  27.4%, **miss**: A3 improved the scores but did not close this gap, so its explanation was at best partly right.

@@ -17,7 +17,7 @@ def test_equals_the_simulator():
     assert np.allclose(tw[:, 1], r.p_ot, atol=0.004)
     assert np.allclose(st.home_win(p, st.overtime_home_chance(H, A, SIM)), r.p_home_win, atol=0.005)
     assert np.allclose(st.home_covers_minus_1_5(p), r.p_home_cover_minus_1_5, atol=0.005)
-    assert np.allclose(1 - st.regulation_table(H, A, SIM, no_en_goal=True).sum((1, 2)), r.p_en_goal, atol=0.004)
+    assert np.allclose(st.regulation_table(H, A, SIM, split=True)[1].sum((1, 2)), r.p_en_goal, atol=0.004)
     total = np.add.outer(np.arange(11), np.arange(11))
     for line in (5.5, 6, 6.5):
         over, push, under = st.total_chances(p, line)
@@ -58,3 +58,13 @@ def test_tie_weight_and_line_limit():
     assert np.allclose(q.sum((1, 2)), 1) and (st.three_way(q)[:, 1] > st.three_way(p)[:, 1]).all()
     with pytest.raises(ValueError):
         st.total_chances(p, 10.5)
+
+
+def test_goalie_back_after_an_empty_net_goal():
+    """A3: with no pulls after the first empty-net goal, a two-goal lead is never padded by a second one."""
+    never = {d: {m: 0.0 for m in v} for d, v in SIM["pull_share"].items()}
+    sim = {**SIM, "pull_share_after": never}
+    p, en = st.regulation_table(H, A, sim, split=True)
+    assert np.allclose((p + en).sum((1, 2)), 1) and (p >= 0).all() and (en >= -1e-15).all()
+    goals = lambda t: (t * np.add.outer(np.arange(11), np.arange(11))).sum((1, 2))
+    assert (goals(p + en) < goals(st.regulation_table(H, A, SIM))).all()

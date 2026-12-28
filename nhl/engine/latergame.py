@@ -60,6 +60,10 @@ def _team_view(shots: pd.DataFrame):
             "lead": sign * hi.home_lead.to_numpy(), "own_en": hi[own].to_numpy(), "opp_en": hi[opp].to_numpy(),
             "dur": hi.dur.to_numpy(), "t0": hi.t0.to_numpy(), "t1": hi.t1.to_numpy(), "late": ov.sum(axis=1), **{f"m{m}": ov[:, m - 1] for m in range(1, 6)}}))
     tv = pd.concat(sides, ignore_index=True)
+    lead = np.where(reg.is_home, 1, -1) * (reg.home_goals_before - reg.away_goals_before)
+    en = reg[reg.is_goal & reg.shot_on_empty_net & (reg.game_seconds >= LATE) & (lead >= 1) & (lead <= 3)]
+    first_en = hi.game_id.map(en.groupby("game_id").game_seconds.min()).to_numpy(float)
+    tv["after_en"] = np.tile(hi.t0.to_numpy() >= first_en, 2)  # NaN (no such goal) compares False
     gl = reg[reg.is_goal]
     goals = pd.DataFrame({
         "team": gl.team.to_numpy(), "season": gl.season.to_numpy(),
@@ -178,3 +182,21 @@ def fit_time_bands(shots: pd.DataFrame, bands) -> dict:
         en_against[str(d)] = _ratio(g_against, exp_late[tv.lead.eq(d) & tv.opp_en & ~tv.own_en].sum())
     return {"score_effect_bands": [{str(k): float(r[k]) for k in leads} for r in raw],
             "en_goal_for_mult": en_for, "en_goal_against_mult": en_against}
+
+
+def fit_pulls_by_goal(shots: pd.DataFrame) -> dict:
+    """D54 piece A3: pull shares as in fit_latergame, but separately for before and after the game's first late
+    empty-net goal by the leading team."""
+    if len(shots) and not shots.season.between(TUNE_FIRST, TUNE_LAST).all():
+        raise ValueError(f"shots contain seasons outside the tuning seasons {TUNE_FIRST}-{TUNE_LAST} (D21)")
+    tv = _team_view(shots)[0]
+    pulled = tv.own_en & ~tv.opp_en
+    out = {}
+    for name, part in (("pull_share", ~tv.after_en), ("pull_share_after", tv.after_en)):
+        out[name] = {}
+        for d in (1, 2, 3):
+            rows = part & (tv.lead == -d)
+            tot = {m: tv.loc[rows, f"m{m}"].sum() for m in range(1, 6)}
+            out[name][str(d)] = {str(m): float(tv.loc[rows & pulled, f"m{m}"].sum() / tot[m]) if tot[m] > 0 else 0.0
+                                 for m in range(1, 6)}
+    return out

@@ -48,18 +48,33 @@ def _pmf(rate):
     return [p0, p1, p2, 1 - p0 - p1 - p2]
 
 
-def regulation_table(home_xg, away_xg, sim: dict, no_en_goal: bool = False) -> np.ndarray:
+def _minute(p, branches) -> np.ndarray:
+    """One minute played: p = chances of each score now, branches = [(share of cells, home goal chances, away ...)]."""
+    new = np.zeros((len(p), N + KMAX, N + KMAX))
+    for share, kh, ka in branches:
+        q = p * share
+        for i in range(KMAX + 1):
+            qi = q * kh[i]
+            for j in range(KMAX + 1):
+                new[:, i:i + N, j:j + N] += qi * ka[j]
+    new[:, N - 1] += new[:, N:].sum(axis=1)          # 10 or more
+    new[:, :, N - 1] += new[:, :, N:].sum(axis=2)
+    return new[:, :N, :N]
+
+
+def regulation_table(home_xg, away_xg, sim: dict, split: bool = False) -> np.ndarray:
     """games x 11 x 11: chance of each score after 60 minutes [home, away], ties included.
     home_xg / away_xg are per 60 minutes with empty-net goals already taken out (remove_en).
-    no_en_goal=True keeps only games where no leader scores into an empty net (their sum is that chance)."""
+    split=True returns two tables, games without and with a late empty-net goal by the leader (they add up to 1)."""
     lam_h = np.asarray(home_xg, float)[:, None, None] / 60
     lam_a = np.asarray(away_xg, float)[:, None, None] / 60
     lead3 = np.clip(_LEAD, -3, 3)
-    en_for, en_against = _by_deficit(sim["en_goal_for_mult"]), _by_deficit(sim["en_goal_against_mult"])
     look = lambda d: np.array([[d.get(str(abs(x)), 1.0) for x in row] for row in _LEAD])  # by goal difference
-    m_for, m_against = look(en_for), look(en_against)
-    p = np.zeros((len(lam_h), N, N))
+    m_for, m_against = look(_by_deficit(sim["en_goal_for_mult"])), look(_by_deficit(sim["en_goal_against_mult"]))
+    after = sim.get("pull_share_after")              # piece A3; None = today's rule, nothing changes after a goal
+    p = np.zeros((len(lam_h), N, N))                 # no late empty-net goal yet
     p[:, 0, 0] = 1.0
+    en = np.zeros_like(p)                            # at least one
     last_band, normal = None, None
     for minute in range(60):
         band = next(i for i, b in enumerate(BANDS) if minute < b)
@@ -70,27 +85,26 @@ def regulation_table(home_xg, away_xg, sim: dict, no_en_goal: bool = False) -> n
             normal = (_pmf(lam_h * mh), _pmf(lam_a * ma))
             last_band = band
         left = 60 - minute
-        branches = [(1.0, *normal)]
-        if left <= 5:
-            out = look({d: v[str(left)] for d, v in sim["pull_share"].items()})
-            out = np.where((_LEAD == 0) | (np.abs(_LEAD) > 3), 0.0, out)
-            kh = _pmf(lam_h * mh * np.where(_LEAD < 0, m_for, m_against))
-            ka = _pmf(lam_a * ma * np.where(_LEAD > 0, m_for, m_against))
-            if no_en_goal:  # the leader's goals while the other net is empty are left out
-                kh = [kh[0]] + [np.where(_LEAD > 0, 0.0, k) for k in kh[1:]]
-                ka = [ka[0]] + [np.where(_LEAD < 0, 0.0, k) for k in ka[1:]]
-            branches = [(1.0 - out, *normal), (out, kh, ka)]
-        new = np.zeros((len(p), N + KMAX, N + KMAX))
-        for share, kh, ka in branches:
-            q = p * share
-            for i in range(KMAX + 1):
-                qi = q * kh[i]
-                for j in range(KMAX + 1):
-                    new[:, i:i + N, j:j + N] += qi * ka[j]
-        new[:, N - 1] += new[:, N:].sum(axis=1)          # 10 or more
-        new[:, :, N - 1] += new[:, :, N:].sum(axis=2)
-        p = new[:, :N, :N]
-    return p
+        if left > 5:
+            p = _minute(p, [(1.0, *normal)])
+            continue
+        kh = _pmf(lam_h * mh * np.where(_LEAD < 0, m_for, m_against))
+        ka = _pmf(lam_a * ma * np.where(_LEAD > 0, m_for, m_against))
+        if after:                                    # the leader scores at most once a minute into an empty net
+            one = lambda k, leads: [k[0], np.where(leads, 1 - k[0], k[1]), *(np.where(leads, 0.0, x) for x in k[2:])]
+            kh, ka = one(kh, _LEAD > 0), one(ka, _LEAD < 0)
+        # pulled minutes split by whether the leader scores into the empty net
+        miss = ([kh[0]] + [np.where(_LEAD > 0, 0.0, k) for k in kh[1:]],
+                [ka[0]] + [np.where(_LEAD < 0, 0.0, k) for k in ka[1:]])
+
+        def out(shares):
+            x = look({d: v[str(left)] for d, v in shares.items()})
+            return np.where((_LEAD == 0) | (np.abs(_LEAD) > 3), 0.0, x)
+        o, o_after = out(sim["pull_share"]), out(after or sim["pull_share"])
+        no_goal = _minute(p, [(1.0 - o, *normal), (o, *miss)])
+        en = _minute(en, [(1.0 - o_after, *normal), (o_after, kh, ka)]) + _minute(p, [(1.0 - o, *normal), (o, kh, ka)]) - no_goal
+        p = no_goal
+    return (p, en) if split else p + en
 
 
 def adjusted_goals(home_xg, away_xg, league_goals, neutral, game_date, sim: dict, sp: dict, home_ice: float):
