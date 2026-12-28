@@ -799,3 +799,11 @@ Numbering note (2026-12-22): this rule was D49 on its branch; renamed D51 when m
   0.701 in October-November, 0.972 after). Dropped: C, rating uncertainty (best spread is 0). Realism bar (D41) on the tuning
   seasons: ties 22.6% vs 22.6% real, pass; average total 5.72 vs 5.72, pass; games with a late empty-net goal 24.3% vs
   27.4%, **miss**: A3 improved the scores but did not close this gap, so its explanation was at best partly right.
+- **D54 holdout result, 2026-12-28, scored once: FAIL (test 4, regulation ties).** 2025-26, 1,312 games: (1) score log loss
+  3.7604 vs today 3.7692 and average table 3.7871, pass, better in 99.2% of resamples (clear); (2) totals pass (over 5.5
+  z 1.08, slope 1.30, 0.54-2.06; over 6.5 z 0.96, slope 1.21, 0.46-1.96); (3) moneyline 0.6870 vs live card 0.6897, pass;
+  (4) ties after 60 minutes 24.8% real vs 22.2%, z 2.30, **fail**. 2026-27 to Dec 6 (information only, 481 games): slightly
+  worse than today, 3.7935 vs 3.7890, moneyline 0.6580 vs 0.6552. Yardstick, 4,417 games: new 3.7864, today 3.7941,
+  closing line 3.7822. The rule is not loosened: the model is not proposed for the card, the card is unchanged, and
+  nothing is refitted on 2025-26. Also seen before the holdout was scored: the score-accuracy check had scored today's
+  model and two similar fixes on 2025-26 before Ryne named it the holdout. Report: `docs/score_model_report.md`.

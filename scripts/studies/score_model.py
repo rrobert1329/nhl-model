@@ -1,11 +1,13 @@
 """Study: builds the score-first model (D54). The first run fits each piece on 2015-2022, keeps or drops it on the written
 rule with 2023-2024 as the check, and writes score.json plus report.md. It never loads 2025-26.
+--market <file> compares with the closing line afterwards (yardstick only; the lines never touch a setting).
 --holdout then scores the committed score.json on 2025-26 once (2026-27 to date shown beside it) and says PASS or FAIL.
-Usage: python -m scripts.studies.score_model --out <folder> [--holdout]
+Usage: python -m scripts.studies.score_model --out <folder> [--holdout | --market <file>]
 """
 import argparse
 import json
 import sys
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -25,6 +27,7 @@ from scripts.studies.tune_ratings import CHECK_FIRST, CHECK_LAST, TUNE_FIRST, TU
 
 BAR = 0.0005           # D25 / D54 keep rule
 HOLDOUT, INFO = 2025, 2026
+REPORT = Path(__file__).resolve().parents[2] / "docs" / "score_model_report.md"  # its existence = holdout already scored
 SIGMAS, KS = (0.0, 0.05, 0.10, 0.15, 0.20, 0.25, 0.30), (10, 20, 40, 80)
 LOG_GRID = np.linspace(np.log(0.25), np.log(16), 45)
 
@@ -316,8 +319,7 @@ def grade_lines(title, r, verdict) -> list:
 
 def run_holdout(folder) -> int:
     from scripts.studies.score_holdout import guard_problems, load_holdout_inputs
-    done = settings.WORK_DIR / "score_model_holdout.parquet"
-    if done.exists():
+    if REPORT.exists():
         raise RuntimeError("the 2025-26 holdout was already scored (D54 allows one)")
     games, tg, gg, _ = load_holdout_inputs()
     if guard_problems(games):
@@ -334,12 +336,73 @@ def run_holdout(folder) -> int:
     p, h, a = tables(x, sim, sp, st.regulation_table)
     x = x[["game_id", "season", "game_date", "home", "away", "reg_h", "reg_a", "home_goals", "away_goals"]].assign(
         home_exp=h, away_exp=a, p_home_win=market_free_moneyline(p, h, a, sim))
-    x.join(pd.DataFrame(p.reshape(len(p), -1).astype(np.float32), columns=hr.SCORE_COLS)).to_parquet(done, index=False)
+    x.join(pd.DataFrame(p.reshape(len(p), -1).astype(np.float32), columns=hr.SCORE_COLS)).to_parquet(folder / "score_model_holdout.parquet", index=False)
     return 0
 
 
-def run(out: str, holdout: bool = False) -> int:
+def implied_goals(p_home, line, p_over, sim, sp, table):
+    """The two scoring rates whose table gives the market's home-win chance and its over chance (pushes left out)."""
+    x = np.column_stack([np.log(np.asarray(line, float) - 0.2), np.log(p_home / (1 - p_home)) / 2])  # log total, gap
+    flat = {**sp, "sigma0": 0.0}
+
+    def miss(x):
+        h = np.exp(x[:, 0]) / (1 + np.exp(-x[:, 1]))
+        a = np.exp(x[:, 0]) - h
+        p = st.price_tables(h, a, np.zeros(len(h)), sim, flat, table)
+        over = np.full(len(h), np.nan)
+        for v in np.unique(line):
+            o, _, u = st.total_chances(p, v)
+            over = np.where(line == v, o / (o + u), over)
+        return np.column_stack([over - p_over, market_free_moneyline(p, h, a, sim) - p_home]), h, a, p
+    for _ in range(12):  # Newton steps, slopes by a small nudge
+        m = miss(x)[0]
+        J = np.stack([(miss(x + np.eye(2)[k] * 1e-3)[0] - m) / 1e-3 for k in (0, 1)], axis=2)
+        x = x - np.linalg.solve(J, m[:, :, None])[:, :, 0]
+    m, h, a, p = miss(x)
+    if np.abs(m).max() > 1e-4:
+        raise ValueError("market prices could not be matched")
+    return h, a, p
+
+
+def run_market(folder, path) -> int:
+    from scripts.studies.score_holdout import load_holdout_inputs
+    if not REPORT.exists():
+        raise RuntimeError("score the holdout first (D54): the market comparison shows 2025-26")
+    games, tg, gg, _ = load_holdout_inputs()
+    sim0, (sim, sp) = hr.load_sim(), load_model()
+    d = prepare(games, tg, gg, RatingParams.load(), range(TUNE_FIRST, INFO + 1), unlock=True)
+    avg = average_table(d[d.season <= TUNE_LAST])
+    m = pd.read_parquet(path)[["game_id", "mkt_h", "line", "mkt_o"]].dropna()
+    x = d[d.season >= CHECK_FIRST].merge(m, on="game_id").reset_index(drop=True)
+    table = lattice(sim)
+    p, h, a = tables(x, sim, sp, table)
+    p0 = tables(x, sim0, st.OFF, lattice(sim0))[0]
+    mh, ma, pm = implied_goals(x.mkt_h.to_numpy(), x.line.to_numpy(), x.mkt_o.to_numpy(), sim, sp, table)
+    s = {"avg": score_loss(np.broadcast_to(avg, p.shape), x), "today": score_loss(p0, x), "new": score_loss(p, x),
+         "market": score_loss(pm, x)}
+    L = ["# Score-first model against the closing line (yardstick only, D54)", "",
+         "The closing moneyline and total are turned into the two scoring rates that explain them, using the new "
+         "model's own table rules, so only the expected goals differ.", "",
+         "| Season | Games | Average table | Today | New | Closing line | New minus closing line (95% range) |",
+         "|---|---|---|---|---|---|---|"]
+    for name, w in [(settings.season_label(k), (x.season == k).to_numpy()) for k in sorted(x.season.unique())] + \
+            [("All", np.ones(len(x), bool))]:
+        _, lo, hi = boot((s["new"] - s["market"])[w])
+        L.append(f"| {name} | {w.sum():,} | " + " | ".join(f"{s[k][w].mean():.4f}" for k in ("avg", "today", "new", "market"))
+                 + f" | {(s['new'] - s['market'])[w].mean():+.4f} ({lo:+.4f} to {hi:+.4f}) |")
+    gap = lambda a_, b_: float(np.abs(a_ - b_).mean())
+    L += ["", f"- Average distance from the closing line: total {gap(h + a, mh + ma):.2f} goals, home minus away "
+              f"{gap(h - a, mh - ma):.2f} goals.",
+          f"- Moneyline log loss, all: new {log_loss(market_free_moneyline(p, h, a, sim), x.home_win):.4f}, closing line "
+          f"{log_loss(x.mkt_h, x.home_win):.4f}.", ""]
+    (folder / "report.md").write_text("\n".join(L))
+    return 0
+
+
+def run(out: str, holdout: bool = False, market: str | None = None) -> int:
     folder = results_dir(out)
+    if market:
+        return run_market(folder, market)
     return run_holdout(folder) if holdout else run_fit(folder)
 
 
@@ -347,5 +410,8 @@ if __name__ == "__main__":
     a = argparse.ArgumentParser(description=__doc__)
     a.add_argument("--out", required=True)
     a.add_argument("--holdout", action="store_true", help="score the committed score.json on 2025-26, once")
+    a.add_argument("--market", help="closing-line table (game_id, mkt_h, line, mkt_o) to compare with")
     v = a.parse_args()
-    sys.exit(run(v.out, v.holdout))
+    if v.holdout and v.market:
+        a.error("--holdout and --market cannot be combined")
+    sys.exit(run(v.out, v.holdout, v.market))
