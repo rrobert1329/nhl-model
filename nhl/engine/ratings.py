@@ -198,13 +198,14 @@ def expected_goals(games: pd.DataFrame, team_games: pd.DataFrame, goalie_games: 
     by_date = lambda d: pd.Series(np.arange(len(d))).groupby(d).indices if len(d) else {}
     g_idx, t_idx, k_idx = by_date(g_date), by_date(tv.date.values), by_date(gg_date)
     home_xg, away_xg = np.full(len(games), np.nan), np.full(len(games), np.nan)
+    league_goals = np.full(len(games), np.nan)
     t_season, t_team = tv.season.to_numpy(), tv.team.to_numpy()
     t_att, t_dfn, t_gf = tv.att.to_numpy(float), tv.dfn.to_numpy(float), tv.gf.to_numpy(float)
 
     for d in sorted(set(g_idx) | set(t_idx) | set(k_idx)):
         # 1) predict today's games from everything before today
         for i in g_idx.get(d, ()):
-            L_goals = league()[2]
+            L_goals = league_goals[i] = league()[2]
             h_att, h_def = indices("home", i, g_home[i])
             a_att, a_def = indices("away", i, g_away[i])
             home_xg[i] = L_goals * h_att * a_def * goalie_factor(starters["away"][i])
@@ -229,4 +230,5 @@ def expected_goals(games: pd.DataFrame, team_games: pd.DataFrame, goalie_games: 
     out = games.copy()
     out["home_xg"] = home_xg * np.exp(c_home - c_away)
     out["away_xg"] = away_xg * np.exp(c_away - c_home)
+    out["league_goals"] = league_goals  # the league's running goals per team per 60 that day (D54)
     return out

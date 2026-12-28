@@ -3,7 +3,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from nhl.engine.latergame import fit_latergame
+from nhl.engine.latergame import fit_latergame, fit_time_bands
 
 
 def _shot(gid, season, t, shooter_home, goal=False, hgb=0, agb=0, hen=False, aen=False, period=None):
@@ -115,3 +115,26 @@ def test_study_writes_sim_json_and_report(tmp_path, monkeypatch):
                         "ot_goal_rate", "shootout_home_win", "en_offset"}
     report = (out / "report.md").read_text()
     assert "Share of games reaching overtime" in report and "Empty-net offset" in report
+
+
+def test_one_time_band_equals_the_whole_game_fit():
+    """D54: with a single 60-minute band the time-band fit must give back fit_latergame's score effects."""
+    rng = np.random.default_rng(5)
+    rows = []
+    for g in range(300):
+        hg = ag = 0
+        for t in np.sort(rng.uniform(0, 3600, 40)):
+            home, goal = bool(rng.random() < 0.5), bool(rng.random() < 0.08)
+            late, d = t > 3400, hg - ag
+            rows.append(dict(game_id=2016020000 + g, season=2016, period=3 if t > 2400 else 1, game_seconds=t,
+                             team="BOS" if home else "NYR", is_home=home, is_goal=goal, shot_on_empty_net=False,
+                             home_empty_net=late and d < 0, away_empty_net=late and d > 0, home_goals_before=hg,
+                             away_goals_before=ag, home="BOS", away="NYR"))
+            hg, ag = hg + (goal and home), ag + (goal and not home)
+    shots = pd.DataFrame(rows)
+    games = pd.DataFrame({"game_id": [], "season": [], "last_period": [], "home_win": []})
+    one, whole = fit_time_bands(shots, (60,)), fit_latergame(shots, games)
+    for k, v in whole["score_effect"].items():
+        assert abs(one["score_effect_bands"][0][k] - v) < 1e-9
+    three = fit_time_bands(shots, (40, 55, 60))
+    assert len(three["score_effect_bands"]) == 3 and set(three["en_goal_for_mult"]) == {"1", "2", "3"}

@@ -783,3 +783,14 @@ Numbering note (2026-12-22): this rule was D49 on its branch; renamed D51 when m
   recent seasons (totals lean about twice as hard as they should, suggested keeping about 70% of the lean on totals and
   90% on goal difference; empty-net goals and ties too few). B and D are still fitted on 2015-2022 only, not set to those numbers. The report's own
   2025-26 rows are not read until the holdout is scored.
+- **D54 first fit, 2026-12-28 (2025-26 not loaded).** Tuning score log loss 3.73510 -> 3.72671, check 3.80741 -> 3.79753.
+  A1 kept, A2 kept (tie weight 1.089), B kept (keep 58% of the lean on totals), C rating uncertainty dropped (every spread
+  above 0 was worse, more so the bigger it was), D kept (gap keeps 69% in October-November, 95% after). Games with a
+  late empty-net goal stayed too rare (24.6% vs 27.4%) and one-goal regulation wins too common (22.0% vs 20.0%).
+- **D54 amendment 2, 2026-12-28, written after seeing those tuning and check numbers and before the holdout.** Why the
+  empty-net gap survives, found on the tuning seasons: the model has the score at 55:00 right and about the right
+  *number* of late empty-net goals (0.306 a game vs 0.295 real), but bunches them: 1.24 per game that has one, against
+  1.08 real. Two causes: the model can score several in one minute, and it keeps the goalie out as if no empty-net goal had just
+  gone in. New measured piece **(A3)**, no knob to tune: at most one empty-net goal a minute, and separate measured
+  pull shares for before and after the game's first late empty-net goal. Order: A1, A3, A2, B, C, D, same keep rule, every later piece
+  refitted. Nothing else is added before the holdout is scored.
