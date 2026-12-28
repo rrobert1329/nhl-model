@@ -764,3 +764,22 @@ Numbering note (2026-12-22): this rule was D49 on its branch; renamed D51 when m
   **Yardstick, decides nothing:** the closing line's implied score table on the games that have one.
   **The card.** Nothing the card bets on changes in this build, pass or fail. A pass is a proposal for Ryne; totals and
   puck lines would start as paper only. A fail is recorded and nothing is refitted on 2025-26.
+- **D54 amendment 1, 2026-12-28, Ryne, before any number was computed: regulation only.** Ryne: "Continue on with just the
+  regulation, and we'll build the overtime models separately." So:
+  (1) The table is the score after 60 minutes, ties included. It is judged on the real 60-minute score (a game that went to
+  overtime was tied at the loser's goals). Everything above that says "score log loss" means this.
+  (2) Overtime and shootout are a separate piece, added later: chance to win = chance ahead after 60 + chance tied x
+  chance to win after that. Until that model exists the second part is today's rule (D38), used only as a stand-in.
+  A book's total needs no overtime model: a tied game always ends with exactly one more goal, so the full-game total
+  follows from the 60-minute score. Verdict test 2 stays on full-game over 5.5 and 6.5, worked out that way.
+  (3) Piece (D) becomes the same idea inside the goals: the gap between the two sides' expected goals (log scale) is pulled
+  toward the average home edge by d_early (October-November) and d_late (December on), fitted by score log loss on the
+  tuning seasons after C, kept or dropped by the keep rule. It takes the place of D43's shrink in this model, so there
+  is no patch after the table and nothing to disagree with it. The order is A1, A2, B, C, D.
+  (4) The guard in the keep rule is the log loss of the three-way regulation result (home / tie / away) instead of the
+  moneyline. Verdict test 3 (moneyline, stand-in overtime, vs the live card's D43 chance) stays. Added verdict test
+  (4): regulation ties, |z| <= 1.96 between real and predicted.
+  (5) Seen since D54 was written: the coordinator passed on the headline of the score-accuracy report, which covers
+  recent seasons (totals lean about twice as hard as they should, suggested keeping about 70% of the lean on totals and
+  90% on goal difference; empty-net goals and ties too few). B and D are still fitted on 2015-2022 only, not set to those numbers. The report's own
+  2025-26 rows are not read until the holdout is scored.
