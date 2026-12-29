@@ -11,6 +11,7 @@ import pandas as pd
 from nhl import settings
 from nhl.card.goalies import _starters
 from nhl.card.odds import _prob
+from nhl.card.plays import american_to_decimal
 from nhl.engine.calibrate import _logit
 from scripts.studies.edge_shrink import _get, load_games, model_chances
 
@@ -75,6 +76,11 @@ def mixed_chance(games, tg, gg, st) -> np.ndarray:
     return out
 
 
+def real_opener(d) -> pd.DataFrame:
+    """The bookmaker's actual opening prices as decimal odds."""
+    return pd.DataFrame(dict(home=d.open_home.map(american_to_decimal), away=d.open_away.map(american_to_decimal)))
+
+
 def best_opener(d) -> pd.DataFrame:
     """Decimal opening prices rebuilt so the two sides add up to 103.2%, standing in for the best US price."""
     h, a = d.open_home.map(_prob), d.open_away.map(_prob)
@@ -91,9 +97,9 @@ def predicted_close(d, x, b):
     return 1 / (1 + np.exp(-(_logit(d.open.to_numpy()) + np.column_stack([np.ones(len(d)), d[x]]) @ b)))
 
 
-def bets(d, pc, bar=0.0) -> pd.DataFrame:
-    """Bets at the rebuilt opener whenever the predicted close makes them worth more than they cost."""
-    pr, out = best_opener(d), []
+def bets(d, pc, bar=0.0, prices=best_opener) -> pd.DataFrame:
+    """Bets at the opener (rebuilt, or real_opener from idea 8 on) whenever the predicted close makes them worth more than they cost."""
+    pr, out = prices(d), []
     for s, q, c, w in (("home", pc, d.close, d.home_win), ("away", 1 - pc, 1 - d.close, ~d.home_win)):
         o = pd.DataFrame(dict(season=d.season, day=d.game_date, side=s, ev=q * pr[s] - 1, clv=pr[s] * c - 1, units=np.where(w, pr[s] - 1, -1.0)))
         out.append(o[o.ev > bar])
@@ -110,7 +116,7 @@ def line(b, games, level=95) -> str:
             f"{hi:+.2%}), beat close {(b.clv > 0).mean():.0%}, return {b.units.mean():+.1%}")
 
 
-def standard_test(d, x, check=False, level=95, bars=(0.0,)):
+def standard_test(d, x, check=False, level=95, bars=(0.0,), prices=best_opener):
     """D59's standard test. d = games with open, close and the input columns x. The bar is the highest one that still gives 100 bets a
     season on the build seasons (the first one if none does)."""
     b0, chk = d[d.season.isin(BUILD)], d[~d.season.isin(BUILD)]
@@ -118,12 +124,12 @@ def standard_test(d, x, check=False, level=95, bars=(0.0,)):
     move = np.column_stack([np.ones(len(b0)), b0[x]]) @ coef
     print("coefficients:", dict(zip(["const", *x], coef.round(4))), f"| predicted move sd {move.std() * 25:.2f} points")
     pc = {y: predicted_close(g, x, fit_move(b0[b0.season != y], x)) for y, g in b0.groupby("season")}
-    built = {bar: pd.concat([bets(g, pc[y], bar) for y, g in b0.groupby("season")]) for bar in bars}
+    built = {bar: pd.concat([bets(g, pc[y], bar, prices) for y, g in b0.groupby("season")]) for bar in bars}
     bar = max([b for b in bars if len(built[b]) / len(b0) * 1312 >= 100], default=bars[0])
     for b, v in built.items():
         print(f"build, bar {b:.1%}{' (used)' if b == bar else ''}:", line(v, len(b0)))
     if check:
-        print("CHECK:", line(bets(chk, predicted_close(chk, x, coef), bar), len(chk), level))
+        print("CHECK:", line(bets(chk, predicted_close(chk, x, coef), bar, prices), len(chk), level))
 
 
 def form(tg) -> pd.DataFrame:
@@ -182,8 +188,10 @@ def played_yesterday(m, tg):
     return (h & ~a).astype(float), (a & ~h).astype(float)
 
 
-def market_rating(d, closes, tg, half_life=30, penalty=1.0) -> np.ndarray:
-    """Closing log-odds each game should have, from closes of games two or more days before (idea 4). NaN with too little history."""
+def market_rating(d, closes, tg, half_life=30, penalty=1.0, goalies=None) -> np.ndarray:
+    """Closing log-odds each game should have, from closes of games two or more days before (idea 4). NaN with too little history.
+    goalies = (starters of the past games, likely starters of d), each with home_starter_id and away_starter_id: adds a strength per
+    goalie with three times the penalty (idea 8)."""
     m = closes.sort_values("game_date").reset_index(drop=True)
     teams = {t: i + 3 for i, t in enumerate(sorted(set(m.home) | set(m.away)))}
 
@@ -193,9 +201,22 @@ def market_rating(d, closes, tg, half_life=30, penalty=1.0) -> np.ndarray:
         x[np.arange(len(g)), g.home.map(teams)] += 1
         x[np.arange(len(g)), g.away.map(teams)] -= 1
         return x
+    def goalie_design(g, names):
+        x = np.zeros((len(g), len(names)))
+        for side, sign in (("home", 1), ("away", -1)):
+            col = g[f"{side}_starter_id"].map(names)
+            ok = col.notna().to_numpy()
+            x[np.flatnonzero(ok), col[ok].astype(int)] += sign
+        return x
     mx, my, day = design(m), _logit(m.mkt_h.to_numpy()), m.game_date.to_numpy().astype("datetime64[D]").astype(int)
     dx, dd = design(d), pd.to_datetime(d.game_date).to_numpy().astype("datetime64[D]").astype(int)
-    pen = np.diag([1e-6] * 3 + [penalty] * len(teams))
+    pen = [1e-6] * 3 + [penalty] * len(teams)
+    if goalies is not None:
+        past = m.merge(goalies[0], on="game_id", how="left", validate="one_to_one")
+        names = {v: i for i, v in enumerate(pd.unique(pd.concat([past.home_starter_id, past.away_starter_id]).dropna()))}
+        mx, dx = np.hstack([mx, goalie_design(past, names)]), np.hstack([dx, goalie_design(goalies[1], names)])
+        pen += [3 * penalty] * len(names)
+    pen = np.diag(pen)
     out = np.full(len(d), np.nan)
     for t in np.unique(dd):
         past = day <= t - 2
@@ -209,16 +230,20 @@ def market_rating(d, closes, tg, half_life=30, penalty=1.0) -> np.ndarray:
     return out
 
 
+def past_closes(d) -> pd.DataFrame:
+    """Every closing price since 2019-20, with d's own closes for games the older table lacks."""
+    c = pd.read_parquet(settings.WORK_DIR / "market_closes.parquet")[["game_id", "season", "game_date", "home", "away", "mkt_h"]]
+    c = pd.concat([c, d.loc[~d.game_id.isin(c.game_id), ["game_id", "season", "game_date", "home", "away", "close"]].rename(columns={"close": "mkt_h"})])
+    return c.assign(home=c.home.replace("ARI", "UTA"), away=c.away.replace("ARI", "UTA")).dropna().drop_duplicates("game_id")
+
+
 def inputs4(d) -> pd.DataFrame:
     """Idea 4's inputs, all from games two or more days before."""
     path = settings.WORK_DIR / "edge_search_games4.parquet"
     if path.exists():
         return pd.read_parquet(path)
     games, tg, gg = load_games()
-    c = pd.read_parquet(settings.WORK_DIR / "market_closes.parquet")[["game_id", "season", "game_date", "home", "away", "mkt_h"]]
-    c = pd.concat([c, d.loc[~d.game_id.isin(c.game_id), ["game_id", "season", "game_date", "home", "away", "close"]].rename(columns={"close": "mkt_h"})])
-    c["home"], c["away"] = c.home.replace("ARI", "UTA"), c.away.replace("ARI", "UTA")
-    d["mkt_gap"] = np.nan_to_num(market_rating(d, c.dropna(), tg) - _logit(d.open.to_numpy()))
+    d["mkt_gap"] = np.nan_to_num(market_rating(d, past_closes(d), tg) - _logit(d.open.to_numpy()))
     p = pd.DataFrame(dict(game_id=games.game_id, p_early=model_chances(early_goalies(games, gg), tg, gg, 1)))
     d = d.merge(p, on="game_id")
     d["gap"] = _logit(d.p_early) - _logit(d.open)
@@ -294,6 +319,21 @@ def inputs7(d) -> pd.DataFrame:
     return d
 
 
+def inputs8(d) -> pd.DataFrame:
+    """Idea 8: the market gap again, from a rating that also gives each goalie a strength."""
+    path = settings.WORK_DIR / "edge_search_games8.parquet"
+    if not path.exists():
+        games, tg, gg = load_games()
+        s = _starters(gg).drop_duplicates(["game_id", "team"]).set_index(["game_id", "team"]).goalie_id
+        c = past_closes(d)
+        real = pd.DataFrame({"game_id": c.game_id, **{f"{k}_starter_id": s.reindex(pd.MultiIndex.from_arrays([c.game_id, c[k]])).to_numpy()
+                                                      for k in ("home", "away")}})
+        likely = d[["game_id"]].merge(early_goalies(games, gg)[["game_id", "home_starter_id", "away_starter_id"]], on="game_id", how="left")
+        r = market_rating(d, c, tg, goalies=(real, likely))
+        pd.DataFrame(dict(game_id=d.game_id, mkt_gap_g=np.nan_to_num(r - _logit(d.open.to_numpy())))).to_parquet(path)
+    return d.merge(pd.read_parquet(path), on="game_id")
+
+
 def coef_range(d, x, name, boot=1000, level=95):
     """The range of one input's coefficient on the build seasons, whole game days resampled."""
     b0 = d[d.season.isin(BUILD)].reset_index(drop=True)
@@ -306,6 +346,7 @@ BARS = (0.0, 0.005, 0.01, 0.015, 0.02)
 IDEAS = {"0": ["gap0"], "2": ["gap"], "3": ["gap", "form", "home_tired", "away_tired"],
          "4": ["mkt_gap", "gap", "form", "home_tired", "away_tired"], "5": ["mkt_gap", "gap", "form", "home_tired", "away_tired", "load"],
          "7": ["mkt_gap", "gap", "form", "home_tired", "away_tired", "load", "dense", "miles", "zones"],
+         "8": ["mkt_gap_g", "gap", "form", "home_tired", "away_tired", "load"],
          "4-": ["gap", "form", "home_tired", "away_tired"]}   # 0 = today's model, for comparison
 
 if __name__ == "__main__":
@@ -318,12 +359,17 @@ if __name__ == "__main__":
     d["gap0"] = _logit(d.p) - _logit(d.open)
     old = v.idea in "023"
     d = d if old else inputs4(d)
-    if v.idea in "57":
+    if v.idea in "578":
         d = inputs5(d)
+    if v.idea == "8":
+        d = inputs8(d)
+        print("idea 5 at the same prices:")
+        standard_test(d, IDEAS["5"], False, v.level, BARS, real_opener)
+        print("idea 8:")
     if v.idea == "7":
         d = inputs7(d)
         for k in ("dense", "miles", "zones"):
             print(k, coef_range(d, IDEAS["7"], k, level=98.333).round(4))
     if v.idea == "5":
         print("load coefficient range:", coef_range(d, IDEAS["5"], "load").round(5))
-    standard_test(d, IDEAS[v.idea], v.check, v.level, (0.0,) if old else BARS)
+    standard_test(d, IDEAS[v.idea], v.check, v.level, (0.0,) if old else BARS, real_opener if v.idea == "8" else best_opener)

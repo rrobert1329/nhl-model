@@ -120,3 +120,8 @@ goalie is left out. Published soccer work also finds ratings built from bookmake
 **Rule.** Idea 4's ridge regression gets one more strength per goalie (penalty 3, against 1 for teams), filled with the real starters of past
 games. Tonight uses the likely goalie idea 4 already uses. All other inputs as in idea 5. It uses its check (the fourth, so a 98.75%
 range) only if, on the build seasons at actual prices, it gives 100 bets a season at +1% CLV. Shown beside it: idea 5 at the same prices.
+**Result, 2026-12-28: FAIL on the build seasons, check not used.** At actual prices: bar 0%, 140 bets a season, CLV +0.12% (-0.59% to +0.80%). Idea 5 at the
+same prices also misses: 139 a season, +0.28% (-0.34% to +0.91%), so its pass really does rest on the assumed price.
+**What the build seasons show:** the predicted move is right on average at almost every size (predicted 1.2 points, real 1.4; predicted 2.7, real
+2.9; above 3, real is about a quarter less). So the signal is real. What it lacks is size: a bookmaker's 4% margin costs about 2 points a bet, and
+only about 1 game in 9 has a predicted move above 2. A cheaper price or a second market is worth more now than a finer rating.
