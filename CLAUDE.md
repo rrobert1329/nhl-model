@@ -15,7 +15,8 @@ Claude's memory, **the playbook (`playbooks/deepdive/`) wins**.
 
 ## Global constraints
 
-- Betting lines are **never** model inputs. Lines are only for comparison and logging. (No odds code in phase 1.)
+- Betting lines were never model inputs until D61. Ryne then made the opening-line formula the live model; it uses past and current lines on
+  purpose. The score model and the ratings (`nhl/engine/`) still never see a line.
 - Data never goes in git: local data lives in `data/` (git-ignored); the real copy is Drive `NHL_Data/`.
 - Seasons use MoneyPuck's label = the **start year** (2026 = 2026-27). `season_label(2026) == "2026-27"`.
 - Team codes are the NHL API's 3-letter codes (`TBL`, `NJD`, `LAK`, `SJS`, `UTA`...); every source is mapped into them.
@@ -74,8 +75,9 @@ Checklist (needs Ryne; a code session cannot do it):
 | Decisions D1-D14 and later | `docs/decisions_log.md` |
 | The playbook: the one source of truth for the daily card | `playbooks/deepdive/` (`PROCESS.md`, `CHECKS.md`, `NOTES.md`, `toolbox/`) |
 | Daily card | `scripts/card.py`; outputs on Drive: `cards/card_<date>.md`, `work/bet_log.parquet`, `work/goalie_log.parquet`, `work/odds_log.parquet`, `work/nhl_cashouts.csv` (cash-out record, D53), `raw/dailyfaceoff/<date>.html`; rules in D44; `model` in the bet log says which model made each pick (D55) |
+| **Live model since D61: the opening-line formula**, moneylines and totals, paper | `nhl/card/opening.py`, frozen numbers `scripts/studies/edge_frozen.json`; Drive `work/totals_log.parquet` (totals bets), `work/line_history.parquet` and `work/skater_minutes.parquet` (saved downloads) |
 | Code | `nhl/` (`settings.py` = paths, season naming, data-source addresses) |
-| Score-first model (D54): sets the card's win chance since D55, moneyline only | `nhl/engine/scoretable.py` (one table of 60-minute scores prices every market), settings `nhl/params/score.json`, study `scripts/studies/score_model.py`, result `docs/score_model_report.md` |
+| Score-first model (D54): set the card's win chance from D55 to D61; now one input of the formula, and what the goalie watch compares | `nhl/engine/scoretable.py` (one table of 60-minute scores prices every market), settings `nhl/params/score.json`, study `scripts/studies/score_model.py`, result `docs/score_model_report.md` |
 | Tests | `tests/` |
 | Data (never in git) | Drive `NHL_Data/`: `raw/` (downloads as received), `work/` (cleaned tables), `reports/` (check reports), `playbook/` (copy of the playbook, with `VERSION.txt`) |
 

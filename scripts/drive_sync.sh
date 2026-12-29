@@ -47,9 +47,9 @@ case "${1:-}" in
     pull work
     pull reports
     ;;
-  push-card) # card outputs and the three logs
+  push-card) # card outputs, the logs and the opening-line formula's saved downloads (D61)
     push cards
-    push work --include bet_log.parquet --include nhl_cashouts.csv --include goalie_log.parquet --include odds_log.parquet
+    push work --include bet_log.parquet --include nhl_cashouts.csv --include goalie_log.parquet --include odds_log.parquet --include totals_log.parquet --include line_history.parquet --include skater_minutes.parquet
     push raw/dailyfaceoff
     ;;
   pull-close) # the close snapshot reads only the odds log, so the snapshot is taken fast
