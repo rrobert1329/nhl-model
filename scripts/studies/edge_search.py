@@ -338,6 +338,21 @@ def goalie_tables(d, c, games, gg):
     return real, d[["game_id"]].merge(e, on="game_id", how="left")
 
 
+def past_moves(d, move, away=-1) -> np.ndarray:
+    """Average open-to-close move over each team's last 10 games two or more days before, same season (idea 11): home plus
+    `away` x visitor. move = each game's move as seen from the home side; `away` is also how the visitor sees it."""
+    t = pd.concat([pd.DataFrame(dict(team=d.home, season=d.season, day=d.game_date, m=move)),
+                   pd.DataFrame(dict(team=d.away, season=d.season, day=d.game_date, m=away * move))]).sort_values("day")
+    by = {k: (g.day.to_numpy(), g.m.to_numpy()) for k, g in t.groupby(["team", "season"])}
+
+    def mean(team, season, day):
+        days, v = by[team, season]
+        v = v[:np.searchsorted(days, np.datetime64(day - pd.Timedelta(days=1)))][-10:]
+        return v.mean() if len(v) >= 3 else 0.0
+    h, a = (np.array([mean(*k) for k in zip(d[s], d.season, d.game_date)]) for s in ("home", "away"))
+    return h + away * a
+
+
 def inputs8(d) -> pd.DataFrame:
     """Idea 8: the market gap again, from a rating that also gives each goalie a strength."""
     path = settings.WORK_DIR / "edge_search_games8.parquet"
@@ -362,11 +377,12 @@ IDEAS = {"0": ["gap0"], "2": ["gap"], "3": ["gap", "form", "home_tired", "away_t
          "4": ["mkt_gap", "gap", "form", "home_tired", "away_tired"], "5": ["mkt_gap", "gap", "form", "home_tired", "away_tired", "load"],
          "7": ["mkt_gap", "gap", "form", "home_tired", "away_tired", "load", "dense", "miles", "zones"],
          "8": ["mkt_gap_g", "gap", "form", "home_tired", "away_tired", "load"],
+         "11": ["mkt_gap_g", "gap", "form", "home_tired", "away_tired", "load", "drift"],
          "4-": ["gap", "form", "home_tired", "away_tired"]}   # 0 = today's model, for comparison
 
 if __name__ == "__main__":
     a = argparse.ArgumentParser(description=__doc__)
-    a.add_argument("--idea", required=True, choices=IDEAS)
+    a.add_argument("--idea", required=True, choices=[i for i in IDEAS if i != "11"])
     a.add_argument("--check", action="store_true")
     a.add_argument("--level", type=float, default=95)
     v = a.parse_args()
