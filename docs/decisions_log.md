@@ -896,3 +896,7 @@ Numbering note (2026-12-22): this rule was D49 on its branch; renamed D51 when m
   **Reported only:** hit rate by season; whether an 80% chance comes true 80% of the time; the same with
   yesterday's games hidden (what is known the evening before); our starter model against DailyFaceoff's 5 a.m. names on the card's games
   since Dec 8.
+- **D58 amendment, 2026-12-29 (before any result of this study was seen).** This is now **idea 6** of the search, and its check range
+  is 99.17% (1 - 5%/6), not 97.5%: stricter. The search thread had already tried a simpler starter model as its idea 2: right 63.9% of
+  the time, line-move slope 0.15 against 0.16, stopped on the build games. That is a known result now. This study only goes past step A
+  if its predictor is clearly better, as step A already asks. The search rules are now D59 on the PR 9 branch.
