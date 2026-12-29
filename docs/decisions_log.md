@@ -888,3 +888,7 @@ Numbering note (2026-12-22): this rule was D49 on its branch; renamed D51 when m
   so a small rise is progress, not an edge. History's prices are one book's; they are rebuilt at a 103.2% total to stand for the
   best price, which is an approximation and is said so each time.
   **Stop** when an idea passes, or when no remaining idea has a stated reason to reach the bar; then say so plainly.
+- **D60. 2026-12-28, Ryne - Claude decides and merges on data.** "You make all decisions based on data. You have full Autonomy to merge when you think
+  it's appropriate to do so. Continue the work until finished. Finished is a model with a verified edge against the opening line."
+  How Claude reads it: merges no longer wait for a yes. Nothing is spent (Ryne's earlier answer), and D59's rules and pass line stay. The card's
+  picks change only once an edge is verified by D59, meaning also on games played after the idea was frozen. Ryne is told each time.

@@ -66,3 +66,12 @@ def test_market_rating_separates_the_goalie_from_the_team():
     likely = pd.DataFrame(dict(home_starter_id=[1, 2], away_starter_id=[5, 5]))
     r = E.market_rating(d, m, pd.DataFrame(dict(team=["X"], game_date=[days[0]])), goalies=(real, likely))
     assert r[0] > r[1] + 0.4
+
+
+def test_past_moves_uses_both_sides_and_only_older_games():
+    days = pd.date_range("2024-10-10", periods=5, freq="2D")
+    d = pd.DataFrame(dict(season=2024, game_date=[*days, days[-1] + pd.Timedelta(days=1)], home=["TOR", "MTL"] * 3, away=["MTL", "TOR"] * 3))
+    move = np.array([0.1, -0.1, 0.1, -0.1, 9.0, 9.0])                      # always 0.1 toward TOR, then two huge moves
+    got = E.past_moves(d, move)
+    assert got[2] == 0 and got[4] == pytest.approx(0.2)                    # TOR +0.1, MTL -0.1; under 3 games gives 0
+    assert got[5] == pytest.approx(-0.2)                                   # yesterday's 9.0 is not used, nor tonight's

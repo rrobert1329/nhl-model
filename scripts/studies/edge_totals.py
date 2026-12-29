@@ -11,10 +11,11 @@ from scipy.special import gammaln
 
 from nhl import settings
 from nhl.card.odds import devig_power
+from nhl.engine.calibrate import _logit
 from nhl.engine.scoretable import adjusted_goals
 from nhl.engine.ratings import RatingParams, expected_goals
 from scripts.studies.edge_search import (BARS, BUILD, IDEAS, early_goalies, fit_move, goalie_columns, goalie_tables, inputs, inputs4,
-                                         inputs5, inputs8, line, missing_load, predicted_close, real_opener)
+                                         inputs5, inputs8, line, missing_load, past_moves, predicted_close, real_opener)
 from scripts.studies import edge_search
 from scripts.studies.edge_shrink import ODDS, _get, load_games
 from scripts.studies.score_model import load_model
@@ -63,7 +64,8 @@ def clean(t) -> pd.DataFrame:
     t = t.dropna()
     for w in ("open", "close"):
         m = 1 / t[f"{w}_over"].astype(float) + 1 / t[f"{w}_under"].astype(float)
-        t = t[m.between(1.01, 1.12) & t[f"{w}_line"].between(4.5, 8.5)]
+        # a price under 1.5 or over 2.8 on a normal total line is from a game already under way (one such "opener": 1.06 / 10.50)
+        t = t[m.between(1.01, 1.12) & t[f"{w}_line"].between(4.5, 8.5) & t[[f"{w}_over", f"{w}_under"]].astype(float).apply(lambda p: p.between(1.5, 2.8)).all(axis=1)]
     return t.assign(**{w: [implied_goals(*r) for r in zip(t[f"{w}_line"], t[f"{w}_over"].astype(float), t[f"{w}_under"].astype(float))]
                        for w in ("open", "close")})
 
@@ -106,7 +108,8 @@ def tired(g, tg):
     return tuple(np.array([(x, y) in seen for x, y in zip(g[s], prev)], float) for s in ("home", "away"))
 
 
-def fit(d, x=X):
+def fit(d, x=None):
+    x = X if x is None else x
     return np.linalg.lstsq(np.column_stack([np.ones(len(d)), d[x]]), np.log(d.close / d.open), rcond=None)[0]
 
 
@@ -165,17 +168,22 @@ def load(d, goalies=False) -> pd.DataFrame:
 if __name__ == "__main__":
     a = argparse.ArgumentParser(description=__doc__)
     a.add_argument("--check", action="store_true")
-    a.add_argument("--idea", choices=("9", "10"), default="9")
+    a.add_argument("--idea", choices=("9", "10", "11"), default="9")
     v = a.parse_args()
     ml = inputs4(inputs())
     d = load(ml, goalies=v.idea == "10")
+    if v.idea == "11":
+        d["drift"] = past_moves(d, np.log(d.close / d.open).to_numpy(), away=1)
+        X.append("drift")
     b0, chk = d[d.season.isin(BUILD)], d[~d.season.isin(BUILD)]
     coef = fit(b0)
     print(f"{len(d)} games with totals; move sd {np.log(b0.close / b0.open).std() * 6:.2f} goals, predicted {(b0[X] @ coef[1:]).std() * 6:.2f}")
     print(dict(zip(["const", *X], coef.round(5))))
     built = {bar: pd.concat([bets(g, fit(b0[b0.season != y]), bar) for y, g in b0.groupby("season")]) for bar in BARS}
-    if v.idea == "10":
-        x, m = IDEAS["8"], inputs8(inputs5(ml))
+    if v.idea in ("10", "11"):
+        x, m = IDEAS["11" if v.idea == "11" else "8"], inputs8(inputs5(ml))
+        m["drift"] = past_moves(m, (_logit(m.close) - _logit(m.open)).to_numpy())
+        print("moneyline:", dict(zip(["const", *x], fit_move(m[m.season.isin(BUILD)], x).round(4))))
         m0, mc = m[m.season.isin(BUILD)], m[~m.season.isin(BUILD)]
         win = {bar: pd.concat([edge_search.bets(g, predicted_close(g, x, fit_move(m0[m0.season != y], x)), bar, real_opener)
                                for y, g in m0.groupby("season")]) for bar in BARS}
@@ -187,7 +195,7 @@ if __name__ == "__main__":
         print(f"build, bar {bar:.1%}{' (used)' if bar == use else ''}:", line(o, len(b0)))
     if v.check:
         o = bets(chk, coef, use)
-        if v.idea == "10":
+        if v.idea in ("10", "11"):
             w = edge_search.bets(mc, predicted_close(mc, x, fit_move(m0, x)), use, real_opener)
             print("  check parts: totals", line(o, len(chk)), "| moneyline", line(w, len(mc)))
             o = pd.concat([o, w])
