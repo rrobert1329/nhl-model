@@ -282,17 +282,30 @@ def inputs5(d) -> pd.DataFrame:
     return d
 
 
-def coef_range(d, x, name, boot=1000):
-    """The 95% range of one input's coefficient on the build seasons, whole game days resampled."""
+def inputs7(d) -> pd.DataFrame:
+    """Idea 7: three games in four nights (counting tonight), miles since the last game, time zones crossed; home minus visitor."""
+    tg = pd.read_parquet(settings.WORK_DIR / "team_games.parquet", columns=["team", "game_date"])
+    seen = set(zip(tg.team, pd.to_datetime(tg.game_date)))
+    n = {k: np.array([sum((t, x - pd.Timedelta(days=i)) in seen for i in (1, 2, 3)) >= 2 for t, x in zip(d[k], d.game_date)], float)
+         for k in ("home", "away")}
+    d["dense"] = n["home"] - n["away"]
+    d["miles"] = ((d.home_travel_miles - d.away_travel_miles) / 1000).fillna(0.0)
+    d["zones"] = d.home_tz_jump.astype(float) - d.away_tz_jump.astype(float)   # a yes/no flag in the game table
+    return d
+
+
+def coef_range(d, x, name, boot=1000, level=95):
+    """The range of one input's coefficient on the build seasons, whole game days resampled."""
     b0 = d[d.season.isin(BUILD)].reset_index(drop=True)
     g, r = [np.asarray(v) for v in b0.groupby("game_date").indices.values()], np.random.default_rng(59)
     f = [fit_move(b0.iloc[np.concatenate([g[i] for i in r.integers(0, len(g), len(g))])], x)[1 + x.index(name)] for _ in range(boot)]
-    return np.percentile(f, [2.5, 97.5])
+    return np.percentile(f, [(100 - level) / 2, (100 + level) / 2])
 
 
 BARS = (0.0, 0.005, 0.01, 0.015, 0.02)
 IDEAS = {"0": ["gap0"], "2": ["gap"], "3": ["gap", "form", "home_tired", "away_tired"],
          "4": ["mkt_gap", "gap", "form", "home_tired", "away_tired"], "5": ["mkt_gap", "gap", "form", "home_tired", "away_tired", "load"],
+         "7": ["mkt_gap", "gap", "form", "home_tired", "away_tired", "load", "dense", "miles", "zones"],
          "4-": ["gap", "form", "home_tired", "away_tired"]}   # 0 = today's model, for comparison
 
 if __name__ == "__main__":
@@ -305,7 +318,12 @@ if __name__ == "__main__":
     d["gap0"] = _logit(d.p) - _logit(d.open)
     old = v.idea in "023"
     d = d if old else inputs4(d)
-    if v.idea == "5":
+    if v.idea in "57":
         d = inputs5(d)
+    if v.idea == "7":
+        d = inputs7(d)
+        for k in ("dense", "miles", "zones"):
+            print(k, coef_range(d, IDEAS["7"], k, level=98.333).round(4))
+    if v.idea == "5":
         print("load coefficient range:", coef_range(d, IDEAS["5"], "load").round(5))
     standard_test(d, IDEAS[v.idea], v.check, v.level, (0.0,) if old else BARS)

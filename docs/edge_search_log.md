@@ -101,3 +101,10 @@ time-zone jumps.
 **Rule.** Three inputs added to idea 5, each home minus visitor: played both of the last two possible game days within four nights (three
 games in four nights, counting tonight); thousands of miles travelled since the last game; time zones crossed (absolute). Standard test. It
 uses its check only if at least one new coefficient's 98.3% range (three looked at) excludes zero on the build seasons and CLV x bets per season beats idea 5's (148).
+**Result, 2026-12-28: FAIL on the build seasons, check not used.** All three ranges include zero (three in four nights -0.023 to +0.002; miles
+-0.009 to +0.013; time zones -0.017 to +0.024) and CLV x bets fell to 139 from 148. The game table holds time zones as a yes/no
+flag, so that input was crossed or not, instead of how many. Playing yesterday is the tiredness that counts.
+
+## Where this stands, 2026-12-28
+Seven ideas and the goalie rating fix tried; three checks used. Ideas 4 and 5 passed at an assumed best opening price. Neither is shown to
+pay at a price we could really take. More ideas on the same games cannot settle that; real opening prices can.
