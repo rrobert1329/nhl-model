@@ -165,3 +165,12 @@ the best US opening price really is. Three checks used, fourth still unused.
 **What the logger should answer next** (written before any of its data): the average two-sided total of the best US opening prices, at the moment new openers
 appear. At or below 103.2%, ideas 4 and 5's assumed price was fair and they stay the main candidates. Near 104%, it was too kind. Read after 100 games
 with a snapshot. The forward rule of ideas 4 and 5 stays as written; the same bets at the best US price are shown beside it.
+
+## Idea 11: a team whose line keeps moving one way
+**Why.** If the bookmaker's own rating of a team lags, its lines should drift the same way game after game. Published work finds patterns in moneyline
+movement across games (Simon 2025, title and abstract level only; Moskowitz for past results). The market rating looks at where lines closed, not
+at how wrong the openers were.
+**Rule.** New input: average move from open to close over a team's last 10 games, two or more days before, same season, at least 3 of them (else 0). Moneyline:
+log-odds toward the team, home minus visitor, added to idea 8's inputs. Totals: log move of expected goals, both teams added, added to idea 9's inputs
+(without goalies, which did better). One list and one bar as in idea 10, actual opening prices. Uses the fourth check (98.75% range) if the build seasons
+reach 100 bets a season at +1% CLV.
