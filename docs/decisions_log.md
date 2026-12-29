@@ -892,3 +892,89 @@ Numbering note (2026-12-22): this rule was D49 on its branch; renamed D51 when m
   it's appropriate to do so. Continue the work until finished. Finished is a model with a verified edge against the opening line."
   How Claude reads it: merges no longer wait for a yes. Nothing is spent (Ryne's earlier answer), and D59's rules and pass line stay. The card's
   picks change only once an edge is verified by D59, meaning also on games played after the idea was frozen. Ryne is told each time.
+- **D57. 2026-12-29, Ryne - Goalie rating fix (rule written and committed before any of its numbers was computed).** Ryne: "I'd
+  rather have real edges than shrinking", "start with steps 2 then 3"; step 3 is this fix. It changes the model's idea of
+  how good a goalie is; it does not shrink the claimed edges. Number D56 is the edge-shrink study (PR 9, on hold).
+  **Why.** Descriptive check of 2026-12-28 (project note nhl_early_season_regression): a goalie's rating at the end of a season
+  predicts only 0.4 to 0.5 of its size next season, but we carry it over the summer untouched; goalies in their first
+  season let in 4.9% more than expected, but we start them at average.
+  **Already seen, so not fully fresh:** those two numbers used seasons 2008-2024, check seasons included. No version of this
+  fix has been scored on any season.
+  **What changes, one piece with four settings, all in `nhl/engine/ratings.py`, off by default:**
+  (1) *summer pull* c: at a goalie's first game or start of a new season his running sums (saves above expected, expected goals
+  faced) are both multiplied by c, so last season counts less and he sits nearer his starting level. c in {1, .75, .5, .3, .15, 0}.
+  (2) *prior strength* K (today 90.8 expected goals): K in {60, 90.8, 140, 200, 300}. It must move with c and the memory.
+  (3) *new-goalie level* m: the level a goalie is pulled toward is m x K / (K + all the expected goals he has ever faced), so a
+  newcomer starts at m and a veteran is pulled toward average. A goalie with no history, or no known name, gets m.
+  m in {0, -.02, -.04, -.06, -.08}.
+  (4) *goalie memory* h: the half-life of a goalie's games, today shared with the teams (32.7 games). h in {32.7, 65, 130, 260}.
+  **Model.** The live score model (D54/D55), real starting goalies (D24). The four settings are the grid point with the lowest
+  score log loss on the tuning seasons 2015-2022 with score.json as it is. Then the four score.json numbers that sit after the
+  ratings (goal level, total lean, gap early, gap late) are refitted on the tuning seasons, for the fix and for today's model alike.
+  **Pass rule, judged once on the whole piece (D54's keep rule):** score log loss on tuning at least 0.0005 lower; on the check
+  seasons 2023-2024 not worse by more than 0.0005; three-way regulation log loss not worse by more than 0.0005 on either.
+  **Opener yardstick, 2023-24 to date, D44 fallback goalies as in D56.** Share of our gap to the opener that the line follows
+  (D56's w_move, today 0.16), and the correlation between the gap and the line move. The correlation is the one to read:
+  smaller gaps raise w_move by themselves without the model knowing more. It cannot turn a fail into a pass. It can stop a
+  pass: if the change in correlation has a 95% range (game days resampled, 2,000 draws, seed 57) entirely below 0, the
+  fix is not proposed. Win-chance log loss against the opener is reported too. 2025-26 and 2026-27 appear only here and as
+  reported score log loss; nothing is chosen on them.
+  **Report only:** each setting switched on alone; first-20-games and later; games with a goalie in his first season.
+  **The card.** A pass is proposed to Ryne in a pull request that switches the settings on, with a new name in the bet log's
+  `model` column. A fail leaves the settings off and the card as it is.
+- **D57 result, 2026-12-29: FAIL, the card does not change.** Best settings on tuning: no summer pull (c = 1), prior 140 instead
+  of 90.8, new goalies at -0.02 instead of 0, memory unchanged. Score log loss, tuning 3.72600 -> 3.72578 (gain 0.0002, needs
+  0.0005), check 3.79801 -> 3.79750 (0.0005 better, +/- 0.0004); three-way result a hair better on both. The summer pull,
+  the main idea, did not help on its own: every value below 1 was worse. The new-goalie level helped only 0.0001.
+  **Opener yardstick, 4,510 games, fallback goalies:** the line follows 16.8% of our gap (was 16.4%); correlation 0.223 (was
+  0.220), change +0.004 (95% range -0.000 to +0.008): no clear change. With the real starters known the correlation got slightly
+  worse (0.305 to 0.298, range of the change -0.010 to -0.002). Win-chance log loss against results 0.66858 (was 0.66866; the
+  opener itself 0.66700). Reported only: 2025-26 score log loss 3.7602 vs 3.7604, 2026-27 to date 3.7809 vs 3.7805.
+  **Exploratory, decides nothing.** Taking goalie ratings out completely costs only 0.0025 on tuning, so there was little to
+  gain from tidying them. But knowing *who starts* matters: with the real starters the line follows 22% of our gap (was 16%).
+  The fallback rule names the right starter 65% of the time, and both starters in only 43% of games. Study: `scripts/studies/goalie_fix.py`, report
+  `docs/goalie_fix_report.md`. The switches stay in the engine, off.
+- **D58. 2026-12-29, Ryne (autopilot) - Predict the starting goalie better (edge search idea 2; rule committed before any of its
+  numbers was computed).** Run under the search rules Ryne agreed to ("Agree with all 3"): study only, free data, no card change
+  without their yes, a real edge = average closing-line value of +1% or more. Those rules carry the number D57 on the PR 9 branch.
+  **Why.** With the real starters the opening line follows 22% of our gap, with the D44 fallback rule 16%. The fallback names the
+  right starter 65% of the time. Others report about 73-75% from start history alone (eyewall-pipeline, 7,837 choices) and 70%
+  (Sportlogiq, 2019-20).
+  **Already seen, so not fully fresh:** the fallback's hit rate by season, and today's model and the real-starter model on all 4,510
+  opener games. No starter model of ours has been fitted or scored.
+  **Starter model** (`nhl/engine/starter.py`). For each team-game, the goalies who played for that team in its last 25 games
+  and whose latest game anywhere was for that team, plus "somebody else". A conditional logit (scores turned into chances that add to
+  100%) on facts known before the game day: share of the team's last 10 starts; faded share of its last 40 (half-life 15);
+  started the last game; started the last two; started yesterday; log of days since his last start (at most 30); did not
+  play in the team's last 10 games; team plays tomorrow x share of last 10; his quality rating (D24); for "somebody else"
+  a constant and whether it is among the team's first 5 games of the season. Small ridge penalty 0.001. Fitted once on 2015-2022, regular
+  season. No list of features is tried and trimmed.
+  **In the score model.** Each side's goalie effect becomes the average over the possible starters, weighted by their chances
+  ("somebody else" = average goalie). Everything else is the live model, nothing refitted. The version with only the most
+  likely starter is reported, and decides nothing.
+  **Step A, prediction, build seasons 2023-2024:** the most likely starter must be right at least 3 points more often than the fallback.
+  A fail stops the study.
+  **Step B, better model.** On the 2023-24 and 2024-25 opener games the correlation between our gap and the opener-to-close move must
+  rise. Then once on the check games (2025-26 and 2026-27 to Dec 27): the change in that correlation has a 97.5% range (idea 2;
+  whole game days resampled, 2,000 draws, seed 58) entirely above 0, and score log loss on the check games is not
+  worse than the fallback version by more than 0.0005. A pass is proposed to Ryne as a better model, not as an edge.
+  **Step C, real edge.** Bets at the opener with its price rebuilt at a 103.2% total, no daily cap. Two betting rules: (1) today's bars, 3% or
+  5%, on the model's own chance; (2) the chance shrunk to the share w the line follows, w fitted on the build games, bar 0%. On the build
+  games pick the one with the higher closing-line value among those with 100 or more bets a season; if neither has 100, C fails. Pass on
+  the check games: average closing-line value at least +1%, 97.5% range above 0, at least 100 bets a season. Even then it must
+  repeat on games not yet played.
+  **Reported only:** hit rate by season; whether an 80% chance comes true 80% of the time; the same with
+  yesterday's games hidden (what is known the evening before); our starter model against DailyFaceoff's 5 a.m. names on the card's games
+  since Dec 8.
+- **D58 amendment, 2026-12-29 (before any result of this study was seen).** This is now **idea 6** of the search, and its check range
+  is 99.17% (1 - 5%/6), not 97.5%: stricter. The search thread had already tried a simpler starter model as its idea 2: right 63.9% of
+  the time, line-move slope 0.15 against 0.16, stopped on the build games. That is a known result now. This study only goes past step A
+  if its predictor is clearly better, as step A already asks. The search rules are now D59 on the PR 9 branch.
+- **D58 result, 2026-12-29: FAIL at step A, study stopped, the card does not change.** Build seasons: the new model names the right
+  starter 67.9% of the time, the fallback 66.2%; the gain of 1.8 points misses the 3 needed. Steps B and C were not run, so the opener
+  and bet results stay unseen. Reported only: 2025-26 66.4% vs 64.5%, 2026-27 to date 63.6% vs 62.4%. Its chances are honest (goalies
+  given 78% started 76% of the time), so the rest looks like real coach's choice that start history cannot show. With yesterday's games
+  hidden it is right 60.8% of the time. On 262 team-games of the card, Dec 8-27, DailyFaceoff's 5 a.m. names were right 68%, our model 63%;
+  the 27 names already confirmed at 5 a.m. were right 93%. The 73-75% others report is a choice between the goalies dressed that night,
+  an easier question. What is left is news speed: getting confirmed names earlier, not guessing better from history.
+  Study: `scripts/studies/starter_guess.py`, report `docs/starter_guess_report.md`.
