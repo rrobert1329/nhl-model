@@ -59,3 +59,30 @@ team strength and the two tired-team flags, all earlier games weighted by half e
 (ratings a day older; goalie = most used in the last 10 games, or his partner if the team played yesterday); form over 10 games; the
 two tired flags. Standard test, with one change from here on: the EV bar is the highest of 0, 0.5, 1, 1.5 and 2% that still gives 100
 bets a season on the build seasons. Also shown: the same without the market rating.
+**Result, 2026-12-28: passes the build seasons and its check, but only at an assumed price.** Build: bar 0.5%, 118 bets a season, CLV +1.07%
+(+0.37% to +1.81%); without the market rating 157 at +0.81%. Check (second check used, so a 97.5% range): 177 bets on 1,930 games, 120 a
+season, CLV **+1.54% (+0.44% to +2.66%)**, 60% beat the close, return +0.1%. Betting everything at those prices: -3.2%. Both check seasons positive (+1.50%, +1.68%).
+**Why it is not a proven edge yet** (looked at after the check, so these decide nothing by the rule):
+(1) The price is rebuilt. At ESPN's (DraftKings) actual opening price, with its 4% margin, the check gives +0.60% (-0.46% to +1.66%), 78 a season.
+(2) It is gone soon after opening. In our own log with real best US prices: at the first snapshot, about 25 hours before the game, 22 bets at
+-0.17% (-1.69% to +1.44%, 120 games); at 5 a.m. the predicted move and the real one are unrelated (slope -0.01, 103 games).
+(3) 80% of the bets are on or against tired teams, and October to December 2026 is mixed.
+**Frozen for the forward test** (fit on the build seasons): predicted move in log-odds = -0.0157 + 0.1421 x market gap + 0.0313 x model gap +
+0.0195 x form - 0.0856 x tired home + 0.0615 x tired visitor.
+**Forward rule, written before any of its games.** Games whose first opening price is caught by `scripts/opener_log.py` within 2 hours of
+appearing. Main test: DraftKings' real opening price, EV bar 0.5%, D59's pass line, read once at 100 bets (no earlier verdict).
+Also shown: the same at the rebuilt 103.2% price.
+
+## Idea 6 (other thread, rule D58, PR 10): a richer starter prediction
+**Result: FAIL at its first step, check not used.** Named the right starter 67.9% of the time against 66.2% for the current rule on 2023-24 and
+2024-25 (it needed 3 points more). Start history looks close to used up. DailyFaceoff's 5 a.m. names were right 68%, or 93% where confirmed.
+Its lead, untested: how much the price still moves after a surprise starter is confirmed. That needs odds saved at that moment.
+
+## Idea 5: known absences
+**Why.** Our only measured figure (D46): about 1.5 points of win chance per missing top player. Three tries at player inputs failed on
+results (D47, D48, D51), but none was tested against the opener. Research found no free archive of day-before injury reports, so
+a player who already missed the team's last game stands in for a known absence.
+**Rule.** Ice times from ESPN box scores. Only team games two or more days before count. Window = the team's last 10 such games, same
+season. A regular = a skater who played 5 or more of them. Missing = did not play the latest one. Load = sum of the missing regulars'
+average minutes. Input: home load minus visitor load, added to idea 4's five inputs; standard test. It uses its check only if, on the build
+seasons, the load's coefficient has a 95% range (day bootstrap) that excludes zero, and the test's CLV x bets per season beats idea 4's.
