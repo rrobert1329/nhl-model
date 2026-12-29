@@ -108,3 +108,60 @@ flag, so that input was crossed or not, instead of how many. Playing yesterday i
 ## Where this stands, 2026-12-28
 Seven ideas and the goalie rating fix tried; three checks used. Ideas 4 and 5 passed at an assumed best opening price. Neither is shown to
 pay at a price we could really take. More ideas on the same games cannot settle that; real opening prices can.
+
+## The standard test from idea 8 on: real opening prices
+Ryne approved the opening-price logger and it is live since 2026-12-28 (its first run saved 31 games, 18 with a price). Because ideas 4 and 5 hold only at an
+assumed price, every later idea is judged at DraftKings' **actual** opening prices, on the build seasons and on its check. Everything else
+is unchanged. This is stricter.
+
+## Idea 8: a market rating that knows which goalie played
+**Why.** The market rating is the strongest input (0.17). A close with the backup in net makes a team look weak, and tonight's likely
+goalie is left out. Published soccer work also finds ratings built from bookmaker odds forecast better than ratings built from results.
+**Rule.** Idea 4's ridge regression gets one more strength per goalie (penalty 3, against 1 for teams), filled with the real starters of past
+games. Tonight uses the likely goalie idea 4 already uses. All other inputs as in idea 5. It uses its check (the fourth, so a 98.75%
+range) only if, on the build seasons at actual prices, it gives 100 bets a season at +1% CLV. Shown beside it: idea 5 at the same prices.
+**Result, 2026-12-28: FAIL on the build seasons, check not used.** At actual prices: bar 0%, 140 bets a season, CLV +0.12% (-0.59% to +0.80%). Idea 5 at the
+same prices also misses: 139 a season, +0.28% (-0.34% to +0.91%), so its pass really does rest on the assumed price.
+**What the build seasons show:** the predicted move is right on average at almost every size (predicted 1.2 points, real 1.4; predicted 2.7, real
+2.9; above 3, real is about a quarter less). So the signal is real. What it lacks is size: a bookmaker's 4% margin costs about 2 points a bet, and
+only about 1 game in 9 has a predicted move above 2. A cheaper price or a second market is worth more now than a finer rating.
+
+## Idea 9: opening totals (over/under) are slow in the same way
+**Why.** The moneyline signal is real but smaller than the margin. Totals are a second market where tired teams, missing players and form may
+be just as slowly priced, and usually draw less attention. Evidence is thin: a 2010 study (5,475 games) found unders won 52.2% near
+game time, not enough to pay the margin; nothing readable covers opening totals. Ryne's card does not bet totals, so this is a study only.
+**Rule.** ESPN's opening and closing totals and prices for the same games and books, two-way sums 1.01 to 1.12. A line with its two prices is
+turned into one number, the expected goals that give the fair over chance under a Poisson curve (a push left out). Move = log of that at the
+close minus the open. Inputs, all from games two or more days before: gap to a market rating of totals (idea 4's method: closing totals from
+2019-20 on, each team one strength added for both sides, count of tired teams); gap to our score model's total; average total goals in each
+team's last 10 games, added; number of tired teams (0 to 2); missing load of both teams added. Bet over or under at the actual opening line and
+price when its value at the predicted close is above the bar. CLV = the bet's value at the closing number. Bars, seasons, 100 bets and +1%
+as in the standard test. Fourth check, so a 98.75% range.
+**The rule could not stand as written (2026-12-28, build seasons seen, check not used).** With the Poisson curve the build seasons gave 100 bets a season
+at CLV +3.47%, but all of it came from games whose line jumped between 5.5 and 6.5 (+9.60%); where the line stayed put it was -0.54%. Cause: a
+Poisson curve says 16% of games end with exactly 6 goals, and really 11% do (9,576 games, 2015-2022), because a tied game always ends on an odd total.
+So a jump across 6 looked about 5 points better than it was. The +3.47% is a measuring error, not an edge.
+**Changed rule, committed before its result:** the curve is Poisson times a fixed correction per number of goals, the real share over the Poisson share on
+2015-2022. Everything else stays.
+**Result with the corrected curve, 2026-12-28: FAIL on the build seasons, but close; check not used.** At actual opening prices: bar 0% (used, since 0.5% gives
+fewer than 100), 98 bets a season, CLV +0.77% (+0.06% to +1.50%). Higher bars: 64 a season at +1.28%, 42 at +1.45%. This is the first idea with CLV
+clearly above zero at a price that was really on offer. The weight on the market rating is 0.45, against 0.17 for moneylines: the opening total is
+slow to follow recent closing totals. Game results are too few to say anything (+3.0%, and negative at higher bars).
+
+## Idea 10: both markets on one list, both ratings knowing the goalies
+**Why.** Totals alone have the quality but not the number. Moneyline bets (idea 8) at a high bar have some quality too. Goalies should matter more
+for totals than for who wins, and idea 9's rating ignores them.
+**Rule.** Moneyline bets from idea 8 as it stands. Totals bets from idea 9 with its rating given one strength per goalie (idea 8's way: penalty 3, past
+real starters, tonight's likely ones). One list, one EV bar for both, the highest of the usual five that gives 100 bets a season together. Actual opening
+prices. If the build seasons reach +1% CLV it uses the fourth check (98.75% range). Both parts are shown apart as information.
+**Result, 2026-12-28: FAIL on the build seasons, by a little; check not used.** Bar 1%, 103 bets a season, CLV +0.91% (+0.25% to +1.57%), 59% beat the close,
+return -0.8%. The line is +1%, and it is not loosened. Goalie strengths did not help totals (54 a season at +1.11% at a 0.5% bar, idea 9 had
+64 at +1.28%).
+
+## Where this stands after round two
+At real opening prices the two markets together gain about 0.9% against the close on the build seasons: above zero, below the bar. At an assumed best price
+moneylines alone gave 2 to 2.5% (ideas 4 and 5, checked). The gap between the two is the bookmaker's margin, so the most useful unknown is what
+the best US opening price really is. Three checks used, fourth still unused.
+**What the logger should answer next** (written before any of its data): the average two-sided total of the best US opening prices, at the moment new openers
+appear. At or below 103.2%, ideas 4 and 5's assumed price was fair and they stay the main candidates. Near 104%, it was too kind. Read after 100 games
+with a snapshot. The forward rule of ideas 4 and 5 stays as written; the same bets at the best US price are shown beside it.

@@ -1,5 +1,6 @@
 # Opening-price log (D59): once an hour, saves DraftKings' opening and current moneylines for the next three days from ESPN's
-# free feed, with the time we first saw them. For the edge study only: the card never reads this file, and no odds credits are used.
+# free feed, with the time we first saw them. When new ones appear, also every US sportsbook's price (at most 2 calls a day, 4 odds
+# credits). For the edge study only: the card never reads these files.
 name: opener-log
 on:
   workflow_dispatch:
@@ -30,6 +31,8 @@ jobs:
       - name: Pull the opening-price log from Drive
         run: scripts/drive_sync.sh pull-openers
       - name: Save new prices
+        env:
+          ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
         run: python -m scripts.opener_log
       - name: Push the opening-price log to Drive
         run: scripts/drive_sync.sh push-openers

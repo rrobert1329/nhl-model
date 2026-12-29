@@ -66,10 +66,10 @@ case "${1:-}" in
     push cards --include "recheck_*.md"
     ;;
   pull-openers) # the opening-price log (D59)
-    pull work --include opener_log.parquet
+    pull work --include opener_log.parquet --include opener_books.parquet
     ;;
   push-openers)
-    push work --include opener_log.parquet
+    push work --include opener_log.parquet --include opener_books.parquet
     ;;
   *) echo "usage: drive_sync.sh pull|push|pull-study|push-results|pull-card|push-card|pull-close|push-close|pull-watch|push-watch|pull-openers|push-openers" >&2; exit 2 ;;
 esac

@@ -52,3 +52,17 @@ def test_missing_load_counts_regulars_who_missed_the_last_known_game():
                        columns=["game_id", "game_date", "season", "team", "player", "minutes"])
     d = pd.DataFrame(dict(season=2024, home="TOR", away="MTL", game_date=[days[6], days[7], days[7] - pd.Timedelta(days=1)]))
     assert E.missing_load(toi, d).tolist() == [0.0, 20.0, 0.0]     # his first missed game is not known the same or the next day
+
+
+def test_market_rating_separates_the_goalie_from_the_team():
+    days = pd.date_range("2024-10-10", periods=80)
+    m = pd.DataFrame(dict(game_id=range(80), season=2024, game_date=days, home=["TOR", "MTL"] * 40, away=["MTL", "TOR"] * 40))
+    backup = np.arange(80) % 4 == 0                                       # TOR's backup starts every other TOR home game
+    tor = 0.6 - 1.0 * backup
+    m["mkt_h"] = 1 / (1 + np.exp(-np.where(m.home == "TOR", tor, -tor)))
+    g = np.where(backup, 2, 1)
+    real = pd.DataFrame(dict(game_id=m.game_id, home_starter_id=np.where(m.home == "TOR", g, 5), away_starter_id=np.where(m.home == "TOR", 5, g)))
+    d = pd.DataFrame(dict(season=2024, game_date=[days[-1]] * 2, home="TOR", away="MTL"))
+    likely = pd.DataFrame(dict(home_starter_id=[1, 2], away_starter_id=[5, 5]))
+    r = E.market_rating(d, m, pd.DataFrame(dict(team=["X"], game_date=[days[0]])), goalies=(real, likely))
+    assert r[0] > r[1] + 0.4
