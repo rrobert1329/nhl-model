@@ -15,7 +15,7 @@ import requests
 from nhl import settings
 from nhl.card.goalies import _starters
 from nhl.card.odds import _prob, devig_power, fair_and_best
-from nhl.card.plays import american_to_decimal
+from nhl.card.plays import american_to_decimal, believe
 from nhl.engine import scoretable as st
 from nhl.engine.calibrate import _logit
 from nhl.engine.games import build_games, starters_from_shots
@@ -144,12 +144,6 @@ def slope_result(gap, market, won) -> float:
         p = 1 / (1 + np.exp(-(market + x @ b)))
         b = b + np.linalg.solve(x.T @ (x * (p * (1 - p))[:, None]), x.T @ (won - p))
     return float(b[1])
-
-
-def believe(p_model, p_market, w):
-    """Our betting chance: the market's, moved the share w of the way to the model's (on the log-odds scale)."""
-    m = _logit(np.asarray(p_market, float))
-    return 1 / (1 + np.exp(-(m + w * (_logit(np.asarray(p_model, float)) - m))))
 
 
 def slopes(d, model="p", start="open", end="close", boot=BOOT) -> dict:

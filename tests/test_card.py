@@ -179,15 +179,16 @@ def fair(h_price, a_price, fair_home=0.5):
 CONF = pd.DataFrame(dict(game_id=[1, 1], team=["TOR", "MTL"], confirmed=[True, True]))
 
 
-def test_ev_bar_by_price_band():
-    assert P.ev_bar(-150) == 0.03 and P.ev_bar(110) == 0.03 and P.ev_bar(-110) == 0.03
-    assert P.ev_bar(111) == 0.05 and P.ev_bar(250) == 0.05
-    # +120 (decimal 2.2): p=0.47 -> EV 3.4%: below the underdog bar; p=0.48 -> 5.6%: a play
-    assert P.plays(priced(0.53), fair(-200, 120), CONF).empty
-    got = P.plays(priced(0.52), fair(-200, 120), CONF)
-    assert list(got.side) == ["away"] and got.ev.iloc[0] == pytest.approx(0.48 * 2.2 - 1)
-    # -110 (decimal 1.909): p=0.545 -> 4.0%: clears the 3% bar
-    assert list(P.plays(priced(0.545), fair(-110, -110), CONF).side) == ["home"]
+def test_we_bet_on_the_believed_chance():
+    # D56: the market's chance moved SHARE of the way to the model's; any edge above zero is a play
+    assert P.believe(0.6, 0.5, 0) == pytest.approx(0.5) and P.believe(0.6, 0.5, 1) == pytest.approx(0.6)
+    b = P.believe(0.70, 0.5)
+    assert 0.5 < b < 0.55 and P.believe(0.30, 0.5) == pytest.approx(1 - b)     # same for both sides
+    got = P.plays(priced(0.70), fair(-110, -110), CONF).iloc[0]
+    assert (got.side, got.p_model, got.model) == ("home", 0.70, P.MODEL) and got.p_bet == pytest.approx(b)
+    assert got.ev == pytest.approx(b * (1 + 100 / 110) - 1)                    # EV uses the believed chance
+    assert P.plays(priced(0.60), fair(-110, -110), CONF).empty                 # +14.5% on the model's own chance: no
+    assert P.plays(priced(0.70), fair(-110, -110, np.nan), CONF).empty         # no fair price: no play
 
 
 def test_no_daily_cap_all_plays_by_ev():
@@ -202,22 +203,22 @@ def test_no_daily_cap_all_plays_by_ev():
 def test_alt_goalie_rule():
     unconf = CONF.assign(confirmed=[False, True])  # TOR's goalie unconfirmed
     # betting TOR: with TOR's backup the home chance falls below the bar -> no play
-    assert P.plays(priced(0.56, alt_h=0.50), fair(-110, -110), unconf).empty
+    assert P.plays(priced(0.70, alt_h=0.50), fair(-110, -110), unconf).empty
     # same numbers but TOR confirmed -> the play stands
-    assert len(P.plays(priced(0.56, alt_h=0.50), fair(-110, -110), CONF)) == 1
+    assert len(P.plays(priced(0.70, alt_h=0.50), fair(-110, -110), CONF)) == 1
     # only the bet team's backup counts: MTL unconfirmed does not block a TOR play
     unconf_a = CONF.assign(confirmed=[True, False])
-    assert len(P.plays(priced(0.56, alt_a=0.40), fair(-110, -110), unconf_a)) == 1
-    # betting MTL (p_home 0.44 -> MTL 0.56) with MTL unconfirmed: its backup (home 0.50 -> MTL 0.50) fails
-    assert P.plays(priced(0.44, alt_a=0.50), fair(-110, -110), unconf_a).empty
-    assert list(P.plays(priced(0.44, alt_a=0.42), fair(-110, -110), unconf_a).side) == ["away"]
+    assert len(P.plays(priced(0.70, alt_a=0.40), fair(-110, -110), unconf_a)) == 1
+    # betting MTL (p_home 0.30 -> MTL 0.70) with MTL unconfirmed: its backup (home 0.50 -> MTL 0.50) fails
+    assert P.plays(priced(0.30, alt_a=0.50), fair(-110, -110), unconf_a).empty
+    assert list(P.plays(priced(0.30, alt_a=0.32), fair(-110, -110), unconf_a).side) == ["away"]
 
 
 def test_stakes_flat_and_quarter_kelly_capped():
-    got = P.plays(priced(0.60), fair(-110, -110), CONF).iloc[0]
+    got = P.plays(priced(0.70), fair(-110, -110), CONF).iloc[0]
     d = 1 + 100 / 110
     assert got.stake_flat == 1.0
-    assert got.stake_kelly == pytest.approx(min(0.25 * (0.6 * d - 1) / (d - 1), 0.01))
+    assert got.stake_kelly == pytest.approx(min(0.25 * (P.believe(0.7, 0.5) * d - 1) / (d - 1), 0.01))
 
 
 def test_missing_price_is_no_play():
@@ -225,7 +226,7 @@ def test_missing_price_is_no_play():
 
 
 def test_append_day_is_idempotent():
-    new = P.plays(priced(0.60), fair(-110, -110), CONF)
+    new = P.plays(priced(0.70), fair(-110, -110), CONF)
     log = P.append_day(P.append_day(None, new, TODAY), new, TODAY)
     assert len(log) == 1
     other = new.assign(date=TODAY - timedelta(days=1))
@@ -236,7 +237,7 @@ def test_append_day_is_idempotent():
 # ---------- settle ----------
 
 def bet(side="home", american=-110, gid=1):
-    return P.plays(priced(0.6 if side == "home" else 0.4), fair(american if side == "home" else -300,
+    return P.plays(priced(0.7 if side == "home" else 0.3), fair(american if side == "home" else -300,
                                                                  american if side == "away" else -300), CONF
                    ).assign(game_id=gid)
 
@@ -293,7 +294,7 @@ def test_clv_summary_ignores_blank_clv():
 
 
 def test_every_play_names_its_model_and_old_rows_are_the_simulator(data):
-    new = P.plays(priced(0.60), fair(-110, -110), CONF)
+    new = P.plays(priced(0.70), fair(-110, -110), CONF)
     assert new.model.tolist() == [P.MODEL] and P.MODEL != P.OLD_MODEL
     old = new.drop(columns="model").assign(game_id=7, date=TODAY - timedelta(days=1))
     C._write_log(P.append_day(old, new, TODAY))
@@ -303,7 +304,7 @@ def test_every_play_names_its_model_and_old_rows_are_the_simulator(data):
 
 
 def test_record_is_kept_per_model(data):
-    row = P.plays(priced(0.60), fair(-110, -110), CONF).assign(date=TODAY - timedelta(days=3), clv=0.01)
+    row = P.plays(priced(0.70), fair(-110, -110), CONF).assign(date=TODAY - timedelta(days=3), clv=0.01)
     log = pd.concat([row.assign(model=None, result="loss", units=-1.0), row.assign(result="win", units=0.91)])
     C._write_log(log)
     lines, _ = C._yesterday(TODAY, pd.read_parquet(data / "work" / "goalie_games.parquet"), [])
@@ -488,6 +489,9 @@ def test_alert_when_our_teams_starter_is_replaced_and_it_hurts(data, monkeypatch
     log, rc = _recheck_with(data, monkeypatch, "TOR", one_play.p_model - 0.10)
     assert "ALERT:" in rc and "your TOR bet" in rc and "cashing out" in rc
     assert log.alert_sent.iloc[0] == "TOR=99/True"
+    # D56: the new EV uses the same shrink as the morning, against the morning's fair price
+    want = P.believe(one_play.p_model - 0.10, one_play.p_fair) * one_play.decimal - 1
+    assert log.cash_ev_new.iloc[0] == pytest.approx(want) and f"{want:+.1%}" in log.recheck_note.iloc[0]
     # the same goalie state never alerts twice
     _, rc2 = _recheck_with(data, monkeypatch, "TOR", one_play.p_model - 0.10)
     assert "ALERT:" not in rc2 and "changed" in rc2
@@ -514,13 +518,19 @@ def test_rerun_keeps_a_cashed_out_bet_and_does_not_bet_the_game_again(data, monk
     assert "PLAY TOR" not in card and "cashed out earlier today" in card
 
 
+def test_card_shows_the_betting_chance_and_asks_for_an_input_check(data, one_play):
+    card = (data / "cards" / f"card_{TODAY}.md").read_text()
+    assert abs(one_play.p_model - one_play.p_fair) > P.CHECK_GAP and "## Check these" in card
+    assert "Betting home %" in card and f"betting {100 * one_play.p_bet:.1f}%" in card and f"EV {100 * one_play.ev:+.1f}%" in card
+
+
 def test_cashed_out_with_an_older_log_is_all_false():
     assert P.cashed_out(pd.DataFrame(dict(units=[1.0, -1.0]))).tolist() == [False, False]
 
 
 def test_no_alert_when_the_change_helps_our_bet(data, monkeypatch, one_play):
     # D50 (Ryne): the other team's starter sitting is fine; only a change that lowers our side's chance alerts
-    log, rc = _recheck_with(data, monkeypatch, "MTL", one_play.p_model + 0.10)
+    log, rc = _recheck_with(data, monkeypatch, "MTL", 0.99)
     assert "ALERT:" not in rc and "MTL goalie changed" in log.recheck_note.iloc[0]
     assert pd.isna(log.alert_sent.iloc[0])
 
@@ -557,7 +567,7 @@ def test_rerun_after_a_start_keeps_started_games(data, monkeypatch):
 
 
 def test_append_day_keeps_started_games():
-    new = P.plays(priced(0.60), fair(-110, -110), CONF)
+    new = P.plays(priced(0.70), fair(-110, -110), CONF)
     log = P.append_day(None, new, TODAY)
     assert len(P.append_day(log, new.iloc[:0], TODAY, keep_ids={1})) == 1   # game 1 started: kept
     assert len(P.append_day(log, new.iloc[:0], TODAY)) == 0                  # not started: replaced
@@ -633,7 +643,7 @@ def test_first_alert_is_kept_and_status_follows_the_goalie(data, monkeypatch, on
 
 def test_bets_without_an_alert_are_not_in_the_cashout_record(data, monkeypatch, one_play):
     assert _cash(data).empty
-    _recheck_with(data, monkeypatch, "MTL", one_play.p_model + 0.10)
+    _recheck_with(data, monkeypatch, "MTL", 0.99)
     assert _cash(data).empty
 
 

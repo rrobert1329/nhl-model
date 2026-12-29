@@ -18,7 +18,8 @@ from nhl import settings
 from nhl.card.cashouts import goalie_status, summary, table, with_cash_cols
 from nhl.card.goalies import _starters, fetch_dailyfaceoff, parse_dailyfaceoff, project, score_projections
 from nhl.card.odds import fair_and_best, fetch_odds, odds_table
-from nhl.card.plays import LOG_COLS, OLD_MODEL, american_to_decimal, append_day, cashed_out, plays, settle
+from nhl.card.plays import (CHECK_GAP, LOG_COLS, OLD_MODEL, SHARE, american_to_decimal, append_day, believe, cashed_out,
+                            plays, settle)
 from nhl.card.slate import price_slate, slate, split_unknown_venues
 from nhl.engine import scoretable
 from nhl.engine.ratings import RatingParams, _norm_id
@@ -209,27 +210,36 @@ def card_md(day, games, starters, priced, fb, new, remaining, warns, yesterday_l
     picked = set(zip(new.game_id, new.side))
     L += ["", "## Every game", "",
           "Model % = the model's chance the home team wins (overtime and shootout included). Market % = the same "
-          "chance from the betting market with the bookmaker's margin taken out. EV = expected profit per 1 unit "
-          "bet at the best US price.", "",
-          "| Start (Central) | Game (away @ home) | Model home % | Market home % | Best home price | Best away price "
-          "| EV home / away | Play? |", "|---|---|---|---|---|---|---|---|"]
+          "chance from the betting market with the bookmaker's margin taken out. Betting % = what we bet on: the market's "
+          f"chance moved {SHARE:.0%} of the way to the model's, the part of our gaps that proved real (D56). EV = expected "
+          "profit per 1 unit bet at the best US price, using the betting %.", "",
+          "| Start (Central) | Game (away @ home) | Model home % | Market home % | Betting home % | Best home price | Best away price "
+          "| EV home / away | Play? |", "|---|---|---|---|---|---|---|---|---|"]
+    checks = []
     for g in games.sort_values("start_utc").itertuples():
         p = pr.loc[g.game_id, "p_home"]
         o = fbi.loc[(g.home, g.away)] if fbi is not None and (g.home, g.away) in fbi.index else None
         hp, ap = (o.best_home_price, o.best_away_price) if o is not None else (None, None)
-        ev = lambda price, q: "-" if price is None or pd.isna(price) else f"{100 * (q * american_to_decimal(price) - 1):+.1f}%"
+        fair = o.fair_home if o is not None else float("nan")
+        b = float(believe(p, fair))
+        if abs(p - fair) > CHECK_GAP:
+            checks.append(f"- {g.away} @ {g.home}: model {_pct(p)}, market {_pct(fair)} for {g.home}.")
+        ev = lambda price, q: "-" if price is None or pd.isna(price) or pd.isna(q) else f"{100 * (q * american_to_decimal(price) - 1):+.1f}%"
         play = [s for s in ("home", "away") if (g.game_id, s) in picked]
         L.append(f"| {g.start_utc.tz_convert(CT):%-I:%M %p} | {g.away} @ {g.home} | {_pct(p)} | "
-                 f"{_pct(o.fair_home) if o is not None else '-'} | {_am(hp)} | {_am(ap)} | "
-                 f"{ev(hp, p)} / {ev(ap, 1 - p)} | {('PLAY ' + getattr(g, play[0])) if play else 'no play'} |")
+                 f"{_pct(fair)} | {_pct(b)} | {_am(hp)} | {_am(ap)} | "
+                 f"{ev(hp, b)} / {ev(ap, 1 - b)} | {('PLAY ' + getattr(g, play[0])) if play else 'no play'} |")
+    if checks:
+        L += ["", "## Check these", "", f"Our chance is more than {100 * CHECK_GAP:.0f} points from the market's. Look for something "
+              "we missed: the goalie, an injury or an old price.", ""] + checks
     L += ["", "## Plays", ""]
     if fb is None:
         L.append("No plays: there are no odds today (see the warning).")
     elif new.empty:
-        L.append("No plays today: no game cleared the bar (3% EV, or 5% for underdogs of +111 or longer).")
+        L.append("No plays today: no game has an EV above 0% at the best US price.")
     for i, r in enumerate(new.itertuples(), 1):
         L.append(f"{i}. **{r.team} to win** ({r.away} @ {r.home}) at {_am(r.american)} ({r.book}). "
-                 f"Model {_pct(r.p_model)}, market {_pct(r.p_fair)}, EV {100 * r.ev:+.1f}%. "
+                 f"Model {_pct(r.p_model)}, market {_pct(r.p_fair)}, betting {_pct(r.p_bet)}, EV {100 * r.ev:+.1f}%. "
                  "Stake: 1 unit (paper, flat).")
     return "\n".join(L + [""])
 
@@ -410,12 +420,13 @@ def recheck(day, now=None) -> int:
         for i, r in todays.iterrows():
             ph = priced.loc[r.game_id, "p_home"]
             p_new = ph if r.side == "home" else 1 - ph
-            ev_new = p_new * r.decimal - 1
+            # same shrink as the morning, against the morning's fair price (D56); bets from before D56 have no p_bet
+            ev_new = (believe(p_new, r.p_fair) if pd.notna(r.get("p_bet")) else p_new) * r.decimal - 1
             ch = cmp[(cmp.game_id == r.game_id) & cmp.changed]
             who = "; ".join(f"{c.team} goalie changed: {nm(c.goalie_id_am)} -> {nm(c.goalie_id_now)}"
                             f" ({'confirmed' if c.confirmed_now else 'not confirmed yet'})" for c in ch.itertuples())
             note = (f"{who}. Model {r.p_model:.1%} -> {p_new:.1%}, EV {r.ev:+.1%} -> {ev_new:+.1%} at "
-                    f"{_am(r.american)} ({'still clears' if ev_new >= r.bar else 'now below'} the {r.bar:.0%} bar)")
+                    f"{_am(r.american)} ({'still clears' if ev_new > r.bar else 'no longer clears'} the {r.bar:.0%} bar)")
             log.loc[i, "recheck_note"] = note
             lines.append(f"- {r.team} ({r.away} @ {r.home}): {note}.")
             # D50: alert only when the change makes our side less likely to win, once per goalie state

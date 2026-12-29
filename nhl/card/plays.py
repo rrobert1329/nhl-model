@@ -1,19 +1,23 @@
 """Which games are plays (D44), the bet log, and settling yesterday's plays.
-A play needs expected value = model chance x decimal price - 1 of at least 3% (favourites and -110..+110) or
-5% (+111 and longer); at most 3 a day, best EV first; an unconfirmed goalie's backup must also clear the bar.
+The betting chance is the market's, moved only part of the way to the model's (D56). A play needs expected value =
+betting chance x decimal price - 1 above the bar, best EV first; an unconfirmed goalie's backup must also clear it.
 Every play is a flat 1-unit paper bet (D44 amendment 3); quarter Kelly is logged only for later comparison.
 """
 import numpy as np
 import pandas as pd
 
 from nhl.card.odds import fair_and_best
+from nhl.engine.calibrate import _logit
 
 KELLY_FRACTION, KELLY_CAP = 0.25, 0.01  # logged for comparison only; not used while paper (D44 amendment 3)
-MODEL, OLD_MODEL = "score model", "simulator"  # which model made a pick (D55); change MODEL whenever pricing changes
+MODEL, OLD_MODEL = "score model, shrunk", "simulator"  # which model made a pick (D55); change MODEL whenever pricing changes
+SHARE = 0.164    # D56: the part of our gap to the market we believe, measured against opening prices
+EV_BAR = 0.0     # D56: with believed chances, any edge above zero is a play
+CHECK_GAP = 0.05  # D56: a raw gap this big asks for an input check
 LOG_COLS = ["date", "game_id", "game", "commence_utc", "home", "away", "side", "team", "american", "book", "decimal",
             "p_model", "p_fair", "ev", "bar", "stake_flat", "stake_kelly", "result", "units", "units_kelly",
             "p_fair_close", "clv", "taken_at", "close_source", "clv_note", "recheck_note", "goalie_close",
-            "goalie_close_confirmed", "opp_goalie_close", "goalie_checked_at", "alert_sent", "model"]
+            "goalie_close_confirmed", "opp_goalie_close", "goalie_checked_at", "alert_sent", "model", "p_bet"]
 
 
 def american_to_decimal(a: float) -> float:
@@ -21,9 +25,10 @@ def american_to_decimal(a: float) -> float:
     return 1 + a / 100 if a > 0 else 1 + 100 / -a
 
 
-def ev_bar(american: float) -> float:
-    """D44: 5% for underdogs of +111 or longer, 3% for everything else."""
-    return 0.05 if american >= 111 else 0.03
+def believe(p_model, p_market, share=SHARE):
+    """Our betting chance (D56): the market's, moved `share` of the way to the model's, on the log-odds scale."""
+    m = _logit(np.asarray(p_market, float))
+    return 1 / (1 + np.exp(-(m + share * (_logit(np.asarray(p_model, float)) - m))))
 
 
 def plays(priced: pd.DataFrame, fair_best: pd.DataFrame, confirmed: pd.DataFrame) -> pd.DataFrame:
@@ -34,21 +39,22 @@ def plays(priced: pd.DataFrame, fair_best: pd.DataFrame, confirmed: pd.DataFrame
     for r in priced.merge(fair_best, on=["home", "away"]).itertuples():
         for side in ("home", "away"):
             price = getattr(r, f"best_{side}_price")
-            if price is None or pd.isna(price):
+            if price is None or pd.isna(price) or pd.isna(r.fair_home):  # no fair price: nothing to shrink toward
                 continue
             to_side = (lambda p: p) if side == "home" else (lambda p: 1 - p)
-            dec, bar = american_to_decimal(price), ev_bar(price)
+            dec, fair = american_to_decimal(price), to_side(r.fair_home)
             # D44: "that team's other goalie" = the team being bet on, only if its goalie is unconfirmed
             chances = [r.p_home] + ([getattr(r, f"p_home_alt_{side}_goalie")]
                                     if not conf.get((r.game_id, getattr(r, side)), False) else [])
-            evs = [to_side(p) * dec - 1 for p in chances]
-            if min(evs) < bar:
+            bet = [float(believe(to_side(p), fair)) for p in chances]
+            evs = [b * dec - 1 for b in bet]
+            if min(evs) <= EV_BAR:
                 continue
             p = to_side(r.p_home)
             rows.append(dict(date=pd.Timestamp(r.game_date).date(), game_id=r.game_id, game=r.game,
                              commence_utc=r.commence_utc, home=r.home, away=r.away, side=side,
                              team=getattr(r, side), american=price, book=getattr(r, f"best_{side}_book"),
-                             decimal=dec, p_model=p, p_fair=to_side(r.fair_home), ev=evs[0], bar=bar, stake_flat=1.0,
+                             decimal=dec, p_model=p, p_fair=fair, p_bet=bet[0], ev=evs[0], bar=EV_BAR, stake_flat=1.0,
                              stake_kelly=min(KELLY_FRACTION * evs[0] / (dec - 1), KELLY_CAP), result="open",
                              taken_at=getattr(r, "taken_at", None), model=MODEL))
     out = pd.DataFrame(rows, columns=LOG_COLS)
