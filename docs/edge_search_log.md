@@ -137,3 +137,9 @@ close minus the open. Inputs, all from games two or more days before: gap to a m
 team's last 10 games, added; number of tired teams (0 to 2); missing load of both teams added. Bet over or under at the actual opening line and
 price when its value at the predicted close is above the bar. CLV = the bet's value at the closing number. Bars, seasons, 100 bets and +1%
 as in the standard test. Fourth check, so a 98.75% range.
+**The rule could not stand as written (2026-12-28, build seasons seen, check not used).** With the Poisson curve the build seasons gave 100 bets a season
+at CLV +3.47%, but all of it came from games whose line jumped between 5.5 and 6.5 (+9.60%); where the line stayed put it was -0.54%. Cause: a
+Poisson curve says 16% of games end with exactly 6 goals, and really 11% do (9,576 games, 2015-2022), because a tied game always ends on an odd total.
+So a jump across 6 looked about 5 points better than it was. The +3.47% is a measuring error, not an edge.
+**Changed rule, committed before its result:** the curve is Poisson times a fixed correction per number of goals, the real share over the Poisson share on
+2015-2022. Everything else stays.
