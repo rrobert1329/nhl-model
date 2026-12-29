@@ -1,0 +1,110 @@
+# Edge search log (D59)
+
+One entry per idea: why, the rule (committed before the result), the result. Failures stay here.
+
+## Idea 1: a US sportsbook is slow to match Pinnacle
+**Why.** Pinnacle is the sharpest book. If a US book's price is better than Pinnacle's fair price, the US book may be behind.
+No model is used, only prices, so using it on the card would need Ryne's yes.
+**Rule.** Our odds log, Dec 8 to 28. At each snapshot before a game starts, with Pinnacle present: EV = best US price x Pinnacle's fair
+chance - 1. Bet a game's side the first time EV clears the bar. Result = CLV against Pinnacle's fair chance at the game's last
+snapshot before the start, which must be a later one. Bars 0%, 1%, 2%; the bar is picked on games to Dec 17 (highest CLV with 10 or
+more bets) and checked on games from Dec 18. Pass = D59's bar. About 140 games is small: a pass only earns a longer forward test.
+Weak point: the log does not say how old each price is, so some of these prices may already have been gone.
+**Result, 2026-12-28: FAIL.** 146 games; only 5% of price checks were above zero. The rule picks the 0% bar (the only one with 10 or more
+bets): build 17 bets, CLV +1.93% (+1.03% to +3.15%); check 12 bets, CLV +0.41% (-1.00% to +1.58%). The direction is right but
+the check is below +1% and its range includes zero. It is also about 260 bets a season at four looks a day, of which most were at BetRivers. More
+odds history or fresher prices could reopen it; the same games cannot.
+
+## The standard test (every model idea from idea 2 on)
+Fit on the build seasons only: how far the line moves (log-odds, opener to close) as a straight line on the idea's inputs. That gives a
+predicted close. Bet a side when rebuilt best opening price x predicted closing chance - 1 is above 0. Report CLV against the real
+close on the build seasons (each predicted from the other one) and, once, on the check games. Ideas that miss +1% CLV or the
+100 bets a season on the build seasons fail there and do not use up a check. Rebuilt price: ESPN's opener with the two sides
+scaled to add up to 103.2%.
+
+## Idea 2: give both goalies a chance to start, instead of naming one
+**Why.** The model names one starter the day before and is right about 65% of the time. Knowing the real one lifts our slope from 0.16 to
+0.22. Research (2026-12-28): the best tested public starter model gets about 70%; start share and "started last night" matter
+most; books say the No. 1 is priced in every night. A goalie is worth 3 to 5 points at most.
+**Rule.** For each team: the two goalies with the most starts in its last 20 games. Chance the first one starts = logistic model fitted
+on 2015-2022 with: difference in start share over 20 and over 5 games, started the last game, played yesterday, both together,
+plays again tomorrow, days of rest. Win chance = the four goalie pairings weighted by their chances. Standard test with one
+input, the new gap. Also shown: how often the likelier goalie starts, against the fallback rule.
+
+**Result, 2026-12-28: FAIL on the build seasons, check not used.** The likelier goalie started 63.9% of the time (2023 to 2026). Slope 0.15,
+no better than today's model (0.16). 19 bets a season, CLV +1.84% (-0.55% to +4.11%); today's model alone: 32 a season, +1.99%
+(-0.02% to +4.02%).
+
+## Idea 3: recent form and tired teams on top of idea 2
+**Why.** Moskowitz (four sports pooled): past results predict the move from open to close. Action Network: tired home teams against rested
+visitors did badly even at closing prices (287-336).
+**Rule.** Standard test with these inputs: idea 2's gap; goal difference a game over the last 10 games, home minus away; home team
+played yesterday and visitor did not; the reverse.
+**Result, 2026-12-28: FAIL on the build seasons (CLV below +1%), check not used.** 159 bets a season, CLV +0.63% (0.00% to +1.23%). But it
+is the first real lead: the predicted move grew from 0.7 to 1.1 points. The line moves about 2.3 points against a tired home team and 1.6
+toward the home team when the visitor is tired, and toward the team in better form.
+**Weak point found:** form and ratings here include last night's game, which the opener may not have seen. Later ideas use only
+games that ended two or more days before.
+
+## Other thread: goalie rating fix (PR 10)
+**Result: FAIL.** The share of our gap the line follows went from 16.4% to 16.8%, not distinguishable from luck
+(project report nhl_goalie_fix_2026-12-29.md). It had its own rule, D57.
+
+## Idea 4: the market's own past closing prices as a team rating
+**Why.** Closing prices are the best public rating of a team. An opener far from what recent closes say may be drifting back. Idea 3
+showed the opener underrates tiredness and form. Uses past prices, so putting it on the card would need Ryne's yes.
+**Rule.** Everything uses only games played two or more days before. Market rating: ridge regression of closing log-odds on home ice,
+team strength and the two tired-team flags, all earlier games weighted by half every 30 days, ridge penalty 1, closes from 2019-20 on. Its gap
+= its prediction minus the opener; zero if a team has fewer than 5 earlier games in the season. Inputs: that gap; our model's gap
+(ratings a day older; goalie = most used in the last 10 games, or his partner if the team played yesterday); form over 10 games; the
+two tired flags. Standard test, with one change from here on: the EV bar is the highest of 0, 0.5, 1, 1.5 and 2% that still gives 100
+bets a season on the build seasons. Also shown: the same without the market rating.
+**Result, 2026-12-28: passes the build seasons and its check, but only at an assumed price.** Build: bar 0.5%, 118 bets a season, CLV +1.07%
+(+0.37% to +1.81%); without the market rating 157 at +0.81%. Check (second check used, so a 97.5% range): 177 bets on 1,930 games, 120 a
+season, CLV **+1.54% (+0.44% to +2.66%)**, 60% beat the close, return +0.1%. Betting everything at those prices: -3.2%. Both check seasons positive (+1.50%, +1.68%).
+**Why it is not a proven edge yet** (looked at after the check, so these decide nothing by the rule):
+(1) The price is rebuilt. At ESPN's (DraftKings) actual opening price, with its 4% margin, the check gives +0.60% (-0.46% to +1.66%), 78 a season.
+(2) It is gone soon after opening. In our own log with real best US prices: at the first snapshot, about 25 hours before the game, 22 bets at
+-0.17% (-1.69% to +1.44%, 120 games); at 5 a.m. the predicted move and the real one are unrelated (slope -0.01, 103 games).
+(3) 80% of the bets are on or against tired teams, and October to December 2026 is mixed.
+**Frozen for the forward test** (fit on the build seasons): predicted move in log-odds = -0.0157 + 0.1421 x market gap + 0.0313 x model gap +
+0.0195 x form - 0.0856 x tired home + 0.0615 x tired visitor.
+**Forward rule, written before any of its games.** Games whose first opening price is caught by `scripts/opener_log.py` within 2 hours of
+appearing. Main test: DraftKings' real opening price, EV bar 0.5%, D59's pass line, read once at 100 bets (no earlier verdict).
+Also shown: the same at the rebuilt 103.2% price.
+
+## Idea 6 (other thread, rule D58, PR 10): a richer starter prediction
+**Result: FAIL at its first step, check not used.** Named the right starter 67.9% of the time against 66.2% for the current rule on 2023-24 and
+2024-25 (it needed 3 points more). Start history looks close to used up. DailyFaceoff's 5 a.m. names were right 68%, or 93% where confirmed.
+Its lead, untested: how much the price still moves after a surprise starter is confirmed. That needs odds saved at that moment.
+
+## Idea 5: known absences
+**Why.** Our only measured figure (D46): about 1.5 points of win chance per missing top player. Three tries at player inputs failed on
+results (D47, D48, D51), but none was tested against the opener. Research found no free archive of day-before injury reports, so
+a player who already missed the team's last game stands in for a known absence.
+**Rule.** Ice times from ESPN box scores. Only team games two or more days before count. Window = the team's last 10 such games, same
+season. A regular = a skater who played 5 or more of them. Missing = did not play the latest one. Load = sum of the missing regulars'
+average minutes. Input: home load minus visitor load, added to idea 4's five inputs; standard test. It uses its check only if, on the build
+seasons, the load's coefficient has a 95% range (day bootstrap) that excludes zero, and the test's CLV x bets per season beats idea 4's.
+**Result, 2026-12-28: passes the build seasons and its check, at the assumed price.** Load coefficient range -0.00101 to -0.00063 (excludes zero):
+18 missing regular minutes move the line about 0.4 points against that team. Build: bar 1%, 102 bets a season, CLV +1.45% (+0.63% to +2.29%).
+Check (third check used, so a 98.3% range): 145 bets, 99 a season, CLV **+2.45% (+1.00% to +4.00%)**, 62% beat the close, return +0.6%.
+Seasons: +2.40% and +2.62%.
+**Same weak point as idea 4** (looked at after the check): at DraftKings' actual opening price, bar 0.5%, the check gives 103 bets (70 a season) at
++0.62% (-0.58% to +1.87%). In our own log the real move follows the predicted one at a slope of 0.45 from the first snapshot and 0.11 from 5 a.m.
+**Frozen for the forward test, beside idea 4 and under the same rule** (bar 0.5% at DraftKings' price; two ideas read, so each gets a 97.5%
+range): -0.01492 + 0.16783 x market gap + 0.03245 x model gap + 0.01633 x form - 0.08274 x tired home + 0.05864 x tired visitor - 0.00082 x load.
+
+## Idea 7: more kinds of tiredness
+**Why.** The opener underrates teams that played yesterday, so it may also underrate other strain: three games in four nights, long flights,
+time-zone jumps.
+**Rule.** Three inputs added to idea 5, each home minus visitor: played both of the last two possible game days within four nights (three
+games in four nights, counting tonight); thousands of miles travelled since the last game; time zones crossed (absolute). Standard test. It
+uses its check only if at least one new coefficient's 98.3% range (three looked at) excludes zero on the build seasons and CLV x bets per season beats idea 5's (148).
+**Result, 2026-12-28: FAIL on the build seasons, check not used.** All three ranges include zero (three in four nights -0.023 to +0.002; miles
+-0.009 to +0.013; time zones -0.017 to +0.024) and CLV x bets fell to 139 from 148. The game table holds time zones as a yes/no
+flag, so that input was crossed or not, instead of how many. Playing yesterday is the tiredness that counts.
+
+## Where this stands, 2026-12-28
+Seven ideas and the goalie rating fix tried; three checks used. Ideas 4 and 5 passed at an assumed best opening price. Neither is shown to
+pay at a price we could really take. More ideas on the same games cannot settle that; real opening prices can.

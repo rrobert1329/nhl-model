@@ -1,0 +1,35 @@
+# Opening-price log (D59): once an hour, saves DraftKings' opening and current moneylines for the next three days from ESPN's
+# free feed, with the time we first saw them. For the edge study only: the card never reads this file, and no odds credits are used.
+name: opener-log
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 * * * *"
+concurrency: {group: opener-log, cancel-in-progress: false}
+jobs:
+  openers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      NHL_DATA_DIR: ${{ github.workspace }}/data
+      RCLONE_CONFIG_GDRIVE_TYPE: ${{ secrets.RCLONE_CONFIG_GDRIVE_TYPE }}
+      RCLONE_CONFIG_GDRIVE_SCOPE: ${{ secrets.RCLONE_CONFIG_GDRIVE_SCOPE }}
+      RCLONE_CONFIG_GDRIVE_ROOT_FOLDER_ID: ${{ secrets.RCLONE_CONFIG_GDRIVE_ROOT_FOLDER_ID }}
+      RCLONE_CONFIG_GDRIVE_TOKEN: ${{ secrets.RCLONE_CONFIG_GDRIVE_TOKEN }}
+      RCLONE_CONFIG_GDRIVE_CLIENT_ID: ${{ secrets.RCLONE_CONFIG_GDRIVE_CLIENT_ID }}
+      RCLONE_CONFIG_GDRIVE_CLIENT_SECRET: ${{ secrets.RCLONE_CONFIG_GDRIVE_CLIENT_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12", cache: pip}
+      - run: pip install -r requirements.txt
+      - name: Install rclone
+        run: |
+          T=$(mktemp -d); curl -sSfL -o "$T/r.zip" https://github.com/rclone/rclone/releases/download/v1.68.2/rclone-v1.68.2-linux-amd64.zip
+          unzip -q "$T/r.zip" -d "$T" && sudo install -m 755 "$T"/rclone-*/rclone /usr/local/bin/rclone
+      - name: Pull the opening-price log from Drive
+        run: scripts/drive_sync.sh pull-openers
+      - name: Save new prices
+        run: python -m scripts.opener_log
+      - name: Push the opening-price log to Drive
+        run: scripts/drive_sync.sh push-openers

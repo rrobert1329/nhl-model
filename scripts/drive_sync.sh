@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Copy data between Drive (gdrive:, rooted at the NHL_Data folder) and $NHL_DATA_DIR.
-# Usage: drive_sync.sh pull | push | pull-study | push-results | pull-card | push-card | pull-close | push-close | pull-watch | push-watch. Only "rclone copy" is used, so nothing is ever deleted on Drive or here.
+# Usage: drive_sync.sh pull | push | pull-study | push-results | pull-card | push-card | pull-close | push-close | pull-watch | push-watch | pull-openers | push-openers. Only "rclone copy" is used, so nothing is ever deleted on Drive or here.
 set -euo pipefail
 : "${NHL_DATA_DIR:?NHL_DATA_DIR must be set}"
 D="$NHL_DATA_DIR"
@@ -65,5 +65,11 @@ case "${1:-}" in
     push work --include bet_log.parquet --include nhl_cashouts.csv
     push cards --include "recheck_*.md"
     ;;
-  *) echo "usage: drive_sync.sh pull|push|pull-study|push-results|pull-card|push-card|pull-close|push-close|pull-watch|push-watch" >&2; exit 2 ;;
+  pull-openers) # the opening-price log (D59)
+    pull work --include opener_log.parquet
+    ;;
+  push-openers)
+    push work --include opener_log.parquet
+    ;;
+  *) echo "usage: drive_sync.sh pull|push|pull-study|push-results|pull-card|push-card|pull-close|push-close|pull-watch|push-watch|pull-openers|push-openers" >&2; exit 2 ;;
 esac

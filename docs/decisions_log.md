@@ -822,3 +822,69 @@ Numbering note (2026-12-22): this rule was D49 on its branch; renamed D51 when m
   (5) The EV bars, stakes, goalie rules and alerts are unchanged. Known at the time: on 481 games of 2026-27 the score model was
   slightly worse than the simulator (D54). Before going live, 131 card games of Dec 8-27 were priced both ways: the two differ by
   1.7 points on average and 4.7 at most, and the new chances sit closer to 50% (10.0 points away on average, was 11.6).
+- **D56. 2026-12-28, Ryne - Shrink our edges against the opening price, and limit gaps that are too big (rule written and
+  committed before any of its numbers was computed).** Ryne: "We've established we're trying to beat the opener not the
+  close. Start with step 2" (shrink the edges before betting). He is paper trading.
+  **Already seen, so not fully fresh:** on 7,196 games of 2019-2024 today's model kept about 0 to 19% of its gap to the
+  *close* (project note nhl_edge_size_benchmark); D49's slope against our morning price; D54's log losses for the score
+  model. Not looked at before writing: any gap, slope or bet result against an *opening* price, for any model. Looked at:
+  coverage and size of the price moves only (no model number): the opener to the close moves about 3 points (sd), and
+  on Dec 8-28 about half of that had already happened by our 5 a.m. snapshot.
+  **Data.** ESPN's archive has opening and closing moneylines from 2023-24 on (none before): about 4,500 regular-season
+  games to 2026-12-27 with both from one book (ESPN BET, then DraftKings). No-vig by the power method. The hour of the opener is not
+  recorded; tomorrow's games have a price the evening before. Our own odds log (first snapshot, and the 5 a.m. one the card
+  bets at) covers about 140 games from Dec 8.
+  **Model.** The D54 score table's moneyline with the committed settings, nothing refitted. The main version uses the
+  goalies the D44 fallback rule would have projected, because the real starter was not known when the opener came out;
+  the real-starter version is reported beside it, as the most a perfect goalie guess could give.
+  **Fit.** gap g = logit(model) - logit(open). Two slopes, each with an intercept, all seasons together:
+  *w_move* = slope of logit(close) - logit(open) on g; *w_result* = coefficient on g in a logistic regression of the
+  winner with logit(open) as a fixed offset. 95% ranges by bootstrap over game days (2,000 draws, seed 56).
+  Using 2025-26 here does not refit the score model on it; it is the one full season that model was never fitted or
+  chosen on. Every season is also reported alone.
+  **Choice of w** (the share of a gap we believe): (1) if w_move's range is not entirely above 0, w = 0: no evidence that
+  we beat the opener. (2) Otherwise w = w_move, or w_result if that is smaller and w_move is outside w_result's range.
+  (3) "Stable" needs w_move above 0 in every full season (2023, 2024, 2025); if not, Ryne is told before anything goes on
+  the card.
+  **On the card.** Believed chance = logit(market) + w x (logit(model) - logit(market)), turned back into a chance. EV, the
+  ranking of plays and the Kelly stake all use the believed chance; the model's own chance is still shown and logged. The
+  market is used only here, never inside the model, so the ratings and scores stay market-free (a change to D44's "never
+  blended with the market", limited to the betting step).
+  **Limits, on the raw gap in points of win chance:** over 5 = the card asks for an input check (goalies, injuries, stale
+  price); over 8 = no bet. The 8-point limit is dropped only if the data says big gaps are as good: w_move fitted on gaps over
+  8 alone is at least the w_move of the gaps up to 8, with a range above 0.
+  **Trade-off for Ryne, shown before it goes on the card.** Bets at the opening price, w fitted on the other seasons, at
+  most 3 a day, limits on: plays per season, average closing-line value against the no-vig close, share beating the close,
+  and return, for EV bars of 0%, 1%, 2% and today's (3%, or 5% for +111 and longer). The bar stays at today's
+  unless Ryne picks another from that table. Also shown: the same at today's w = 1.
+  **Reported, decides nothing:** the slopes against our own first and 5 a.m. snapshots; the version whose ratings miss the
+  last day's games (what a bet placed the day before would know).
+- **D56 result, 2026-12-29.** 4,510 games with an opening price (2023-24: 1,268; 2024-25: 1,312; 2025-26: 1,312; 2026-27 to
+  Dec 27: 618). w_move 0.16 (0.14 to 0.19), above 0 in every season (0.18, 0.13, 0.19, 0.12); w_result 0.27 (-0.05 to 0.60),
+  in agreement. By the rule **w = 0.164**, stable. Gaps over 8 points held up as well as smaller ones (0.22, 0.17 to 0.27, vs
+  0.14), so by the rule **the 8-point no-bet limit is dropped**; the 5-point input check stays.
+  Bets at ESPN's one-book opener (margin about 4%) with this shrink: none with the limit on; without it 20 at a 0% bar, 1 at
+  1%, 0 at 2% and at today's 3%/5%. Without any shrink, today's bar made 1,208 bets that averaged -2.5% against the fair
+  close (-3.1% with the limit): the line does move toward us, but by less than the bookmaker's margin.
+  Reported only, our own log: slope against our first snapshot 0.00 (-0.10 to 0.10, 120 games) and against the 5 a.m. one
+  -0.12 (-0.23 to 0.01, 103 games). So the 0.164 is measured at the opener and is not shown to hold at 5 a.m. At the 5 a.m. best
+  prices, 120 games: 14 bets at a 0% bar (about 150 a season), 3 at 1%, 0 at today's bar; 49 with no shrink.
+  Real goalies 0.22, ratings a day older 0.16. Study: `scripts/studies/edge_shrink.py`. Today's bar leaves no plays, so the
+  choice of bar goes to Ryne before anything goes on the card.
+- **D56 decision, 2026-12-28, Ryne - Do not shrink yet.** "I'd rather have real edges than shrinking. Do not shrink yet." The
+  card stays as D55 left it (model's own chance, 3%/5% bars). The shrink code waits, unmerged, in PR 9. The 0.164 stays useful as
+  a yardstick: a model change that finds real edges should raise the share of our gap to the opener that the line follows.
+- **D59. 2026-12-28, Ryne - Autopilot search for a real edge: the rules (committed before any idea was tested; first committed as D57, renumbered because the goalie rating fix has that number).** Ryne: "work in a
+  loop: perform deep research on a hypothesis, test the hypothesis, evaluate results, then form a new hypothesis." Study only: the
+  card, paid data and the "lines are never model inputs" rule change only with Ryne's yes.
+  **Real edge** = on games the idea was not built on, average closing-line value (price taken x fair chance at the close - 1) of
+  at least +1%, with its range above 0, at about 100 or more bets a season, and then the same again on games not yet played.
+  **Games.** Build on 2023-24 and 2024-25. Check each idea once on 2025-26 plus 2026-27 to Dec 27. Not a perfectly clean check:
+  D54 and D56 scored the present model on those games. So the final word is always games played after the idea is written down.
+  **Luck.** Every idea gets a number and a line in `docs/edge_search_log.md`, failures too, with its rule committed before its
+  result. The check's range is 95% for the first idea checked, and 1 - 5%/k for the k-th, whole game days resampled. No bar is loosened.
+  **Yardsticks for a model change** (opener to close, D56 study): the slope of the line move on our gap (now 0.16) and the
+  spread of the move it predicts (slope x spread of the gap, now about 0.7 points). Best US prices cost about 1.6 points a side,
+  so a small rise is progress, not an edge. History's prices are one book's; they are rebuilt at a 103.2% total to stand for the
+  best price, which is an approximation and is said so each time.
+  **Stop** when an idea passes, or when no remaining idea has a stated reason to reach the bar; then say so plainly.
