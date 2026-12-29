@@ -14,6 +14,7 @@ from nhl.engine.calibrate import _logit
 from scripts.studies import edge_search as es, edge_totals as et
 
 FROZEN = json.loads(Path(__file__).with_name("edge_frozen.json").read_text())
+START = pd.Timestamp("2026-12-29T02:57:20Z")   # when the rule was committed; earlier openers do not count
 LOOKS = {50: 99.0, 100: 96.0}   # bets needed: range used. Two looks share the 5% chance of a lucky pass
 
 
@@ -22,7 +23,7 @@ def first_seen(log) -> pd.DataFrame:
     log = log.assign(t=pd.to_datetime(log.seen_at, utc=True)).sort_values("t", kind="stable")
     first = log[log.open_home.notna()].drop_duplicates("id")
     blank = log[log.open_home.isna()].groupby("id").t.min()
-    return first[first.t > first.id.map(blank)].dropna(subset=["now_home", "now_away"])
+    return first[(first.t > first.id.map(blank)) & (first.t > START)].dropna(subset=["now_home", "now_away"])
 
 
 def at_seen_price(m, seen, kind) -> pd.DataFrame:
