@@ -900,3 +900,11 @@ Numbering note (2026-12-22): this rule was D49 on its branch; renamed D51 when m
   is 99.17% (1 - 5%/6), not 97.5%: stricter. The search thread had already tried a simpler starter model as its idea 2: right 63.9% of
   the time, line-move slope 0.15 against 0.16, stopped on the build games. That is a known result now. This study only goes past step A
   if its predictor is clearly better, as step A already asks. The search rules are now D59 on the PR 9 branch.
+- **D58 result, 2026-12-29: FAIL at step A, study stopped, the card does not change.** Build seasons: the new model names the right
+  starter 67.9% of the time, the fallback 66.2%; the gain of 1.8 points misses the 3 needed. Steps B and C were not run, so the opener
+  and bet results stay unseen. Reported only: 2025-26 66.4% vs 64.5%, 2026-27 to date 63.6% vs 62.4%. Its chances are honest (goalies
+  given 78% started 76% of the time), so the rest looks like real coach's choice that start history cannot show. With yesterday's games
+  hidden it is right 60.8% of the time. On 262 team-games of the card, Dec 8-27, DailyFaceoff's 5 a.m. names were right 68%, our model 63%;
+  the 27 names already confirmed at 5 a.m. were right 93%. The 73-75% others report is a choice between the goalies dressed that night,
+  an easier question. What is left is news speed: getting confirmed names earlier, not guessing better from history.
+  Study: `scripts/studies/starter_guess.py`, report `docs/starter_guess_report.md`.
