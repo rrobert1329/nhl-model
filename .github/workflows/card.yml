@@ -1,5 +1,5 @@
-# Every morning (6:07 a.m. Central in winter, 7:07 during daylight time): price today's games, write the card.
-# Run it by hand with the same date to re-price after a goalie change (the bet log does not double-count).
+# mode "morning" (started at about 5:15 a.m. Central): settle, tonight's goalies, today's card; then it starts opener-log.
+# mode "open" (started by opener-log when new lines appear): price later games once and log the paper bets (D62).
 name: card
 on:
   workflow_dispatch:
@@ -8,7 +8,12 @@ on:
         description: "Card date YYYY-MM-DD (empty = today, Central)"
         type: string
         default: ""
+      mode:
+        type: choice
+        options: [morning, open]
+        default: morning
 concurrency: {group: card, cancel-in-progress: false}
+permissions: {contents: read, actions: write}   # actions: to start opener-log
 jobs:
   card:
     runs-on: ubuntu-latest
@@ -36,7 +41,13 @@ jobs:
         env:
           ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
           DAY: ${{ inputs.date }}
-        run: python -m scripts.card morning ${DAY:+--date "$DAY"}
+          MODE: ${{ inputs.mode }}
+        run: python -m scripts.card "$MODE" ${DAY:+--date "$DAY"}
       - name: Push card and logs to Drive
         if: always()
         run: scripts/drive_sync.sh push-card
+      - name: Start watching for the next opening lines
+        if: always() && inputs.mode == 'morning'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run opener-log.yml

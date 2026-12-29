@@ -6,7 +6,7 @@ this file wins (D13). Parts not built yet say so; each phase fills in its part.
 ## 1. Purpose
 
 Predict each NHL game's final-score distribution from hockey data alone, turn it into fair prices for moneyline,
-puck line and total, and have a card ready early morning on game day at or near the opening lines. Success is
+puck line and total, and bet at or near the opening lines (since D62: when they appear, usually the day before the game). Success is
 measured mainly by closing-line value (CLV) and by whether lines move toward the model after a bet (D5).
 
 ## 2. Ground rules
@@ -20,6 +20,7 @@ measured mainly by closing-line value (CLV) and by whether lines move toward the
 
 Times are Claude's call, not yet confirmed by Ryne (D14).
 
+0. Since D62 the bets are made the day before, when the lines open: see "Daily card" below, which wins over steps 3 and 4 here.
 1. ~4:30 AM - GitHub Action pulls last night's results and MoneyPuck updates, runs the data checks, refits team ratings.
 2. ~5:15 AM - (see Daily card below) pull probable goalies; pull a morning odds snapshot.
 3. ~6:00 AM - the model prices every game; the card is written with plays where model and book differ enough.
@@ -101,7 +102,9 @@ Add cases as they appear.
 | Time | Job | What it does |
 |---|---|---|
 | 4:27 a.m. | `daily-data` | downloads and checks the NHL data (see CHECKS.md). A BLOCK here means no card. |
-| about 5:15 a.m., right after the data job | `card` | reads the projected goalies, prices every game that has not started, writes the card. |
+| about 5:15 a.m., right after the data job | `card` | settles, reads the projected goalies, writes the card with the bets already made and the market now, then starts `opener-log`. It adds no bets (D62). |
+| Every 15 min from then until the next game day is priced | `opener-log` | watches ESPN's free feed for new opening lines and starts the `card` job in `open` mode when one appears (D62). |
+| When lines open, the day before (seen between early morning and 4:45 p.m.) | `card`, mode `open` | prices each new game once with the formula, logs the paper bets, writes `cards/opening_<date>.md`. At most 4 looks a day. |
 | 4:43 p.m., 6:43 p.m. and 8:43 p.m. | `close` | saves an odds snapshot (one lands before the 6:00, 7:00 and 9:00 p.m. starts). A game's closing line is the last snapshot before it starts. |
 | Every 30 min, 10:08 a.m. to 8:38 p.m. | `goalie-watch` | goalie re-check (D50): if a play's starting goalie changed since the morning, `cards/recheck_<date>.md` and the play's `recheck_note` show the new model chance and EV; if the change lowers our side's chance, an `ALERT:` line goes to Ryne's phone through the Claude app (once per goalie state). Each open play's goalie at the last check before puck drop is kept (`goalie_close`, `opp_goalie_close`, `goalie_close_confirmed`, `goalie_checked_at`). |
 
@@ -116,7 +119,7 @@ The next morning's `card` run settles yesterday's plays and works out closing-li
 - Goalies: the starting-goalie page on DailyFaceoff. If a team is missing, we use the goalie with the most starts in the team's last 10 games (or the other goalie if he started yesterday). Morning goalies are "unconfirmed"; the card says so.
 - The fair price is Pinnacle's price with the bookmaker's margin removed (median of all books if Pinnacle is missing). The bet price is the best one across regulated US books Ryne can legally use in Louisiana (DraftKings, FanDuel, BetMGM, Caesars, BetRivers, ESPN Bet, Fanatics, Hard Rock Bet, Bally Bet); offshore books never set the best price (D44 amendment).
 - The bet log's `model` column says which model made each pick: "opening-line formula" since D61, "score model" for D55 to D61, "simulator" before. Their records are kept apart.
-- The card's "Model %" is where the opening-line formula expects the fair chance to close (D61): DraftKings' price now, moved by what past lines, past line moves, the score model, rest and missing regulars predict. Totals work the same way, in goals. If under 90% of the season's past games have saved prices there are no plays.
+- The card's "Model %" is where the opening-line formula expects the fair chance to close (D61): DraftKings' price when we first saw it (one look per game, D62), moved by what past lines, past line moves, the score model, rest and missing regulars predict. Totals work the same way, in goals. If under 90% of the season's past games have saved prices there are no plays.
 - A play needs expected value (EV) above 1.5%, for every price, moneyline or total (D61; before that 3% and 5%). EV = model chance x decimal price - 1. At most one total per game.
 - Every game that clears its bar is a play (no daily limit, D44 amendment 3), listed highest EV first. The formula does not use tonight's goalie, so the backup-goalie check is gone (D61); the goalie watch still alerts on moneyline plays, using the score model's change. It does not cover totals.
 - While paper logging, every play is a flat 1-unit bet. Quarter Kelly is still logged in the bet log, only to compare later; real-money staking is a new decision when the go-live test is passed.
@@ -126,5 +129,5 @@ The next morning's `card` run settles yesterday's plays and works out closing-li
 
 **Paper only.** Plays are logged, not bet with money. Go-live test (written before any card existed): at least 250 paper plays over at least two months, average CLV against Pinnacle's no-vig close above +1% with p < 0.05, at least 55% of plays beating the close, and positive for both favourites and underdogs. Only plays made by the live model count, so a new model starts from zero (D55). Ryne decides to go live. If CLV is zero or below after 300 plays, the model is reworked.
 
-**Buybacks when a goalie changes.** Check the goalies again after morning skate. If a starter changed, run the `card` workflow by hand (Actions > card > Run workflow) and type the same date. It re-prices with the new goalie. The bet log never double-counts a play, so re-running is safe.
+**When a goalie changes.** The goalie watch re-prices the bet and sends the alert (D50). Re-running the `card` workflow by hand refreshes the card but never adds or changes a bet (D62).
 

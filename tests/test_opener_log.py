@@ -34,31 +34,10 @@ def test_a_log_from_before_totals_gets_them_added():
     assert len(log) == 2 and log.open_line.iloc[1] == 6.5 and len(O.add_new(log, row(-120.0, -120.0, "t2"))) == 2
 
 
-def test_sportsbook_prices_are_saved_within_the_daily_limit(tmp_path, monkeypatch):
-    monkeypatch.setattr(O.settings, "WORK_DIR", tmp_path)
-    monkeypatch.setenv("ODDS_API_KEY", "secret")
-    calls = []
-
-    def fetch(key, regions, markets):
-        calls.append((regions, markets))
-        return [dict(id="g", commence_time="2026-12-30T00:00:00Z", home_team="A", away_team="B", bookmakers=[dict(key="fanduel", markets=[
-            dict(key="totals", outcomes=[dict(name="Over", price=-110, point=6.5)])])])], 300 if len(calls) < 3 else 50
-    t = pd.Timestamp("2026-12-29T02:00:00Z")
-    for h in (0, 1, 2):
-        msg = O.save_books(t + pd.Timedelta(hours=h), fetch)
-    assert calls == [("us", "h2h,totals")] * 2 and "limit" in msg
-    O.save_books(t + pd.Timedelta(hours=30), fetch)
-    assert len(calls) == 3 and "credits left this month" in O.save_books(t + pd.Timedelta(hours=60), fetch)
-    d = pd.read_parquet(tmp_path / "opener_books.parquet")
-    assert len(d) == 3 and d.point.iloc[0] == 6.5 and "secret" not in d.to_string()
-
-    def broken(*a, **k):
-        raise RuntimeError("Odds API call failed")
-    assert "WARN" in O.save_books(t + pd.Timedelta(days=40), broken)
-
-
-def test_new_openers_counts_games_priced_for_the_first_time():
-    nan = float("nan")
-    log = row(nan, nan, "t0")
-    assert O.new_openers(log, row(-120.0, -120.0, "t1")) == 1
-    assert O.new_openers(O.add_new(log, row(-120.0, -120.0, "t1")), row(-120.0, -130.0, "t2")) == 0
+def test_unpriced_counts_later_games_without_a_look():
+    day = lambda n: pd.Timestamp("2026-12-29") + pd.Timedelta(days=n)  # noqa: E731
+    ev = [dict(game_date=day(n), home=h, away="MTL") for n, h in ((0, "TOR"), (1, "BOS"), (1, "NYR"), (2, "UTA"))]
+    assert O.unpriced(ev, [{}, {}, None, None], None, day(0)) == (1, 2)          # tonight's TOR game never counts
+    looks = pd.DataFrame(dict(date=[day(1).date()], home=["BOS"], away=["MTL"]))
+    assert O.unpriced(ev, [{}, {}, None, None], looks, day(0)) == (0, 1)
+    assert O.unpriced(ev[:2], [{}, {}], looks, day(0)) == (0, 0) and O.unpriced([], [], None, day(0)) == (0, 0)

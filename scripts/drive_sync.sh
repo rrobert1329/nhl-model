@@ -49,7 +49,7 @@ case "${1:-}" in
     ;;
   push-card) # card outputs, the logs and the opening-line formula's saved downloads (D61)
     push cards
-    push work --include bet_log.parquet --include nhl_cashouts.csv --include goalie_log.parquet --include odds_log.parquet --include totals_log.parquet --include line_history.parquet --include skater_minutes.parquet
+    push work --include bet_log.parquet --include nhl_cashouts.csv --include goalie_log.parquet --include odds_log.parquet --include totals_log.parquet --include opener_looks.parquet --include open_calls.txt --include line_history.parquet --include skater_minutes.parquet
     push raw/dailyfaceoff
     ;;
   pull-close) # the close snapshot reads only the odds log, so the snapshot is taken fast
@@ -66,10 +66,10 @@ case "${1:-}" in
     push cards --include "recheck_*.md"
     ;;
   pull-openers) # the opening-price log (D59)
-    pull work --include opener_log.parquet --include opener_books.parquet --include team_games.parquet --include line_history.parquet --include skater_minutes.parquet
+    pull work --include opener_log.parquet --include opener_looks.parquet --include team_games.parquet --include line_history.parquet --include skater_minutes.parquet
     ;;
   push-openers)
-    push work --include opener_log.parquet --include opener_books.parquet --include line_history.parquet --include skater_minutes.parquet
+    push work --include opener_log.parquet --include line_history.parquet --include skater_minutes.parquet
     ;;
   *) echo "usage: drive_sync.sh pull|push|pull-study|push-results|pull-card|push-card|pull-close|push-close|pull-watch|push-watch|pull-openers|push-openers" >&2; exit 2 ;;
 esac

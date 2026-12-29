@@ -52,7 +52,7 @@ Actions; same values as `cbb-model`'s, except the folder id): `RCLONE_CONFIG_GDR
 - **close**: started by the Claude scheduled task "NHL closing-line snapshots" at 4:43, 6:43 and 8:43 p.m. Central: pulls only the odds log, runs `python -m scripts.card close`, saving an odds snapshot.
 - **goalie-watch**: started by the Claude scheduled task "NHL goalie watch" every 30 minutes, 10:08 a.m. to 8:38 p.m. Central (D50): runs `python -m scripts.card recheck` (flags plays whose starting goalie changed since the morning, `cards/recheck_<date>.md`; logs each play's goalie at close). The task sends any `ALERT:` line in the job log to Ryne's phone through the Claude app.
 
-- **opener-log**: hourly on GitHub's own schedule (may run late): saves DraftKings' opening moneylines and totals from ESPN's free feed to `work/opener_log.parquet`, and when new ones appear every US book's price to `work/opener_books.parquet` (at most 2 Odds API calls a day) (`scripts/opener_log.py`), for the edge search (D59, `docs/edge_search_log.md`). The card never reads it.
+- **opener-log**: started by the morning card (GitHub's hourly schedule is a backup). Every 15 minutes it saves DraftKings' opening and current prices from ESPN's free feed to `work/opener_log.parquet` and, when a later game has a price for the first time, starts **card** in `open` mode (D62), until the next game day is fully priced. That run prices each game once and logs the paper bets: `cards/opening_<date>.md`, `work/opener_looks.parquet`. **No bets are added on game day.** At most 4 looks a day (`work/open_calls.txt`), 2 odds credits each.
 
 - **cashout**: run by hand (or ask Claude): saves what the sportsbook paid on a bet cashed out after a goalie alert (D53), into the bet log and `work/nhl_cashouts.csv`.
 

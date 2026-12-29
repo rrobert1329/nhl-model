@@ -1,17 +1,23 @@
-# Opening-price log (D59): once an hour, saves DraftKings' opening and current moneylines for the next three days from ESPN's
-# free feed, with the time we first saw them. When new ones appear, also every US sportsbook's price (at most 2 calls a day, 4 odds
-# credits). For the edge study only: the card never reads these files.
-# It also keeps past games' prices and line-ups up to date for the card's formula (D61).
+# Watches for new opening lines (D59, D62). Every 15 minutes it saves DraftKings' opening and current prices for the next three days from
+# ESPN's free feed, and when a later game has a price for the first time it starts the card job in "open" mode, which places the paper bets.
+# It stops when every game of the next game day is priced. The morning card starts it; GitHub's hourly schedule is a backup.
+# ESPN hides odds from GitHub's West Coast machines: on one of those it starts itself again, to land on another machine.
 name: opener-log
 on:
   workflow_dispatch:
+    inputs:
+      tries:
+        description: "How many times to try another machine if this one cannot see odds"
+        type: string
+        default: "8"
   schedule:
     - cron: "23 * * * *"
 concurrency: {group: opener-log, cancel-in-progress: false}
+permissions: {contents: read, actions: write}   # actions: to start the card job and itself
 jobs:
   openers:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 345
     env:
       NHL_DATA_DIR: ${{ github.workspace }}/data
       RCLONE_CONFIG_GDRIVE_TYPE: ${{ secrets.RCLONE_CONFIG_GDRIVE_TYPE }}
@@ -29,11 +35,27 @@ jobs:
         run: |
           T=$(mktemp -d); curl -sSfL -o "$T/r.zip" https://github.com/rclone/rclone/releases/download/v1.68.2/rclone-v1.68.2-linux-amd64.zip
           unzip -q "$T/r.zip" -d "$T" && sudo install -m 755 "$T"/rclone-*/rclone /usr/local/bin/rclone
-      - name: Pull the opening-price log from Drive
-        run: scripts/drive_sync.sh pull-openers
-      - name: Save new prices
+      - name: Watch for opening lines
         env:
-          ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
-        run: python -m scripts.opener_log
-      - name: Push the opening-price log to Drive
-        run: scripts/drive_sync.sh push-openers
+          GH_TOKEN: ${{ github.token }}
+          TRIES: ${{ inputs.tries || '1' }}
+        run: |
+          scripts/drive_sync.sh pull-openers   # must work once: without the old log a push would overwrite it
+          cards=0
+          for i in $(seq 20); do   # 20 x 15 minutes = 5 hours; one failed step never ends the watch
+            out=$(python -m scripts.opener_log | tee /dev/stderr) || true
+            case "$out" in
+              *"NEXT: retry"*)
+                if [ "$TRIES" -gt 0 ]; then gh workflow run opener-log.yml -f tries=$((TRIES - 1)); fi
+                exit 0 ;;
+            esac
+            scripts/drive_sync.sh push-openers || echo "Drive did not take the log, trying again next time"
+            case "$out" in
+              *"NEXT: done"*) exit 0 ;;
+              *"NEXT: card"*)   # at most 4 a run (the card itself allows 4 a day, D62)
+                if [ "$cards" -lt 4 ]; then cards=$((cards + 1)); gh workflow run card.yml -f mode=open || true; fi ;;
+            esac
+            sleep 900
+            scripts/drive_sync.sh pull-openers || true   # the card's looks
+          done
+          if [ "$(date -u +%H)" -ge 12 ]; then gh workflow run opener-log.yml; fi   # not all priced yet: go on until 6 p.m. Central
