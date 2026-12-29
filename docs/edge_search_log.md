@@ -174,3 +174,19 @@ at how wrong the openers were.
 log-odds toward the team, home minus visitor, added to idea 8's inputs. Totals: log move of expected goals, both teams added, added to idea 9's inputs
 (without goalies, which did better). One list and one bar as in idea 10, actual opening prices. Uses the fourth check (98.75% range) if the build seasons
 reach 100 bets a season at +1% CLV.
+**Result, 2026-12-28: PASSES the build seasons and its check, at DraftKings' actual opening prices.** Build: bar 1.5%, 114 bets a season, CLV +2.11%
+(+1.34% to +2.81%). Check as run, 98.75% range: 313 bets, +4.95% (+3.03% to +8.73%). One of those bets was on a price from a game already under way
+(1.06 / 10.50), a data error; without it: 310 bets on 1,930 games, 211 a season, CLV **+3.80% (+2.87% to +4.67%)**, 71% beat the close.
+Moneyline 146 bets at +2.35% (+1.31% to +3.40%); totals 164 at +5.08% (+4.17% to +6.00%). Return +1.9%, far too noisy to judge.
+**Attempts to break it.** Both check seasons hold (moneyline +2.39%, +2.27%). Median moneyline CLV +1.9%, so it is not a few big ones. With the new input
+shuffled between games (200 times) moneyline CLV averages +1.2% on 50 bets and never reaches +2.35%. The bets are spread over teams and months.
+**What is still open.** (1) ESPN's "open" may not have been on offer long, or at a useful stake. (2) It fades: on 120 games of our own log about half the
+predicted move is left at our first snapshot, 25 hours before the game. Betting then at the best US price gave -0.94% (26 bets). (3) CLV is not profit. (4) Eleven
+ideas were tried on the same seasons.
+**Frozen** in `scripts/studies/edge_frozen.json` (fitted on the build seasons only, bar 1.5%).
+
+## The live test of idea 11 (written and committed before any of its games)
+Code: `scripts/studies/edge_forward.py`. Only games whose price our hourly log saw appear, starting with openers first seen after this commit. Bets are at the price **on offer when we
+first saw it**, not ESPN's stated opener, so our own delay counts against us. Both markets, bar 1.5%, frozen formula, ESPN's closing price. Read twice, at 50
+bets (99% range) and at 100 (96% range). **Verified** = average CLV of at least +1% with the range above zero at either look, and a pace of about 100 bets a season. If neither
+look passes, idea 11 has failed. This replaces the live test of ideas 4 and 5, which it contains.

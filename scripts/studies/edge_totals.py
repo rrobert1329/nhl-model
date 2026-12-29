@@ -64,7 +64,8 @@ def clean(t) -> pd.DataFrame:
     t = t.dropna()
     for w in ("open", "close"):
         m = 1 / t[f"{w}_over"].astype(float) + 1 / t[f"{w}_under"].astype(float)
-        t = t[m.between(1.01, 1.12) & t[f"{w}_line"].between(4.5, 8.5)]
+        # a price under 1.5 or over 2.8 on a normal total line is from a game already under way (one such "opener": 1.06 / 10.50)
+        t = t[m.between(1.01, 1.12) & t[f"{w}_line"].between(4.5, 8.5) & t[[f"{w}_over", f"{w}_under"]].astype(float).apply(lambda p: p.between(1.5, 2.8)).all(axis=1)]
     return t.assign(**{w: [implied_goals(*r) for r in zip(t[f"{w}_line"], t[f"{w}_over"].astype(float), t[f"{w}_under"].astype(float))]
                        for w in ("open", "close")})
 
