@@ -279,8 +279,9 @@ def ice_times(game) -> list:
     return out
 
 
-def missing_load(toi, d) -> np.ndarray:
-    """Average minutes of the regulars who missed the team's latest game two or more days before; home minus visitor (idea 5).
+def missing_load(toi, d, total=False) -> np.ndarray:
+    """Average minutes of the regulars who missed the team's latest game two or more days before; home minus visitor (idea 5),
+    or both added (total, idea 9).
     toi: game_id, game_date, season, team, player, minutes."""
     by = {}
     for (team, season), g in toi.groupby(["team", "season"]):
@@ -291,7 +292,7 @@ def missing_load(toi, d) -> np.ndarray:
         n = pd.Series([p for g in past for p in g]).value_counts()
         return sum(np.mean([g[p] for g in past if p in g]) for p in n.index[n >= 5] if p not in past[-1]) if past else 0.0
     h, a = ([load(t, s, x) for t, s, x in zip(d[k], d.season, d.game_date)] for k in ("home", "away"))
-    return np.array(h) - np.array(a)
+    return np.array(h) + np.array(a) if total else np.array(h) - np.array(a)
 
 
 def inputs5(d) -> pd.DataFrame:

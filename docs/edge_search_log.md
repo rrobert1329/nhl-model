@@ -143,3 +143,14 @@ Poisson curve says 16% of games end with exactly 6 goals, and really 11% do (9,5
 So a jump across 6 looked about 5 points better than it was. The +3.47% is a measuring error, not an edge.
 **Changed rule, committed before its result:** the curve is Poisson times a fixed correction per number of goals, the real share over the Poisson share on
 2015-2022. Everything else stays.
+**Result with the corrected curve, 2026-12-28: FAIL on the build seasons, but close; check not used.** At actual opening prices: bar 0% (used, since 0.5% gives
+fewer than 100), 98 bets a season, CLV +0.77% (+0.06% to +1.50%). Higher bars: 64 a season at +1.28%, 42 at +1.45%. This is the first idea with CLV
+clearly above zero at a price that was really on offer. The weight on the market rating is 0.45, against 0.17 for moneylines: the opening total is
+slow to follow recent closing totals. Game results are too few to say anything (+3.0%, and negative at higher bars).
+
+## Idea 10: both markets on one list, both ratings knowing the goalies
+**Why.** Totals alone have the quality but not the number. Moneyline bets (idea 8) at a high bar have some quality too. Goalies should matter more
+for totals than for who wins, and idea 9's rating ignores them.
+**Rule.** Moneyline bets from idea 8 as it stands. Totals bets from idea 9 with its rating given one strength per goalie (idea 8's way: penalty 3, past
+real starters, tonight's likely ones). One list, one EV bar for both, the highest of the usual five that gives 100 bets a season together. Actual opening
+prices. If the build seasons reach +1% CLV it uses the fourth check (98.75% range). Both parts are shown apart as information.
