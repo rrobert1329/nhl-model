@@ -874,7 +874,7 @@ Numbering note (2026-12-22): this rule was D49 on its branch; renamed D51 when m
 - **D56 decision, 2026-12-28, Ryne - Do not shrink yet.** "I'd rather have real edges than shrinking. Do not shrink yet." The
   card stays as D55 left it (model's own chance, 3%/5% bars). The shrink code waits, unmerged, in PR 9. The 0.164 stays useful as
   a yardstick: a model change that finds real edges should raise the share of our gap to the opener that the line follows.
-- **D57. 2026-12-28, Ryne - Autopilot search for a real edge: the rules (committed before any idea was tested).** Ryne: "work in a
+- **D59. 2026-12-28, Ryne - Autopilot search for a real edge: the rules (committed before any idea was tested; first committed as D57, renumbered because the goalie rating fix has that number).** Ryne: "work in a
   loop: perform deep research on a hypothesis, test the hypothesis, evaluate results, then form a new hypothesis." Study only: the
   card, paid data and the "lines are never model inputs" rule change only with Ryne's yes.
   **Real edge** = on games the idea was not built on, average closing-line value (price taken x fair chance at the close - 1) of

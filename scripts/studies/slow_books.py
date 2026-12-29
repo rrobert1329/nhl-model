@@ -1,4 +1,4 @@
-"""Study D57 idea 1: does a US sportsbook's price lag behind Pinnacle's? Bets the best US price whenever it beats
+"""Study D59 idea 1: does a US sportsbook's price lag behind Pinnacle's? Bets the best US price whenever it beats
 Pinnacle's fair price and measures closing-line value. Uses our odds log only; no model.
 Usage: python -m scripts.studies.slow_books
 """
