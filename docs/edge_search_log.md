@@ -125,3 +125,15 @@ same prices also misses: 139 a season, +0.28% (-0.34% to +0.91%), so its pass re
 **What the build seasons show:** the predicted move is right on average at almost every size (predicted 1.2 points, real 1.4; predicted 2.7, real
 2.9; above 3, real is about a quarter less). So the signal is real. What it lacks is size: a bookmaker's 4% margin costs about 2 points a bet, and
 only about 1 game in 9 has a predicted move above 2. A cheaper price or a second market is worth more now than a finer rating.
+
+## Idea 9: opening totals (over/under) are slow in the same way
+**Why.** The moneyline signal is real but smaller than the margin. Totals are a second market where tired teams, missing players and form may
+be just as slowly priced, and usually draw less attention. Evidence is thin: a 2010 study (5,475 games) found unders won 52.2% near
+game time, not enough to pay the margin; nothing readable covers opening totals. Ryne's card does not bet totals, so this is a study only.
+**Rule.** ESPN's opening and closing totals and prices for the same games and books, two-way sums 1.01 to 1.12. A line with its two prices is
+turned into one number, the expected goals that give the fair over chance under a Poisson curve (a push left out). Move = log of that at the
+close minus the open. Inputs, all from games two or more days before: gap to a market rating of totals (idea 4's method: closing totals from
+2019-20 on, each team one strength added for both sides, count of tired teams); gap to our score model's total; average total goals in each
+team's last 10 games, added; number of tired teams (0 to 2); missing load of both teams added. Bet over or under at the actual opening line and
+price when its value at the predicted close is above the bar. CLV = the bet's value at the closing number. Bars, seasons, 100 bets and +1%
+as in the standard test. Fourth check, so a 98.75% range.
