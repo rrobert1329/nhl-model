@@ -14,3 +14,25 @@ Weak point: the log does not say how old each price is, so some of these prices 
 bets): build 17 bets, CLV +1.93% (+1.03% to +3.15%); check 12 bets, CLV +0.41% (-1.00% to +1.58%). The direction is right but
 the check is below +1% and its range includes zero. It is also about 260 bets a season at four looks a day, of which most were at BetRivers. More
 odds history or fresher prices could reopen it; the same games cannot.
+
+## The standard test (every model idea from idea 2 on)
+Fit on the build seasons only: how far the line moves (log-odds, opener to close) as a straight line on the idea's inputs. That gives a
+predicted close. Bet a side when rebuilt best opening price x predicted closing chance - 1 is above 0. Report CLV against the real
+close on the build seasons (each predicted from the other one) and, once, on the check games. Ideas that miss +1% CLV or the
+100 bets a season on the build seasons fail there and do not use up a check. Rebuilt price: ESPN's opener with the two sides
+scaled to add up to 103.2%.
+
+## Idea 2: give both goalies a chance to start, instead of naming one
+**Why.** The model names one starter the day before and is right about 65% of the time. Knowing the real one lifts our slope from 0.16 to
+0.22. Research (2026-12-28): the best tested public starter model gets about 70%; start share and "started last night" matter
+most; books say the No. 1 is priced in every night. A goalie is worth 3 to 5 points at most.
+**Rule.** For each team: the two goalies with the most starts in its last 20 games. Chance the first one starts = logistic model fitted
+on 2015-2022 with: difference in start share over 20 and over 5 games, started the last game, played yesterday, both together,
+plays again tomorrow, days of rest. Win chance = the four goalie pairings weighted by their chances. Standard test with one
+input, the new gap. Also shown: how often the likelier goalie starts, against the fallback rule.
+
+## Idea 3: recent form and tired teams on top of idea 2
+**Why.** Moskowitz (four sports pooled): past results predict the move from open to close. Action Network: tired home teams against rested
+visitors did badly even at closing prices (287-336).
+**Rule.** Standard test with these inputs: idea 2's gap; goal difference a game over the last 10 games, home minus away; home team
+played yesterday and visitor did not; the reverse.
