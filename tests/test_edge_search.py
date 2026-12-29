@@ -44,3 +44,11 @@ def test_market_rating_finds_the_stronger_team_and_ignores_recent_games():
     assert got == pytest.approx(1.2, abs=0.15)
     m.loc[m.game_date >= days[-2], "mkt_h"] = 0.01                         # yesterday's and today's closes are not used
     assert E.market_rating(d, m, tg)[0] == got
+
+
+def test_missing_load_counts_regulars_who_missed_the_last_known_game():
+    days = pd.date_range("2024-10-10", periods=8, freq="2D")
+    toi = pd.DataFrame([(i, d, 2024, "TOR", p, 20.0) for i, d in enumerate(days) for p in ("star", "other") if not (p == "star" and i >= 6)],
+                       columns=["game_id", "game_date", "season", "team", "player", "minutes"])
+    d = pd.DataFrame(dict(season=2024, home="TOR", away="MTL", game_date=[days[6], days[7], days[7] - pd.Timedelta(days=1)]))
+    assert E.missing_load(toi, d).tolist() == [0.0, 20.0, 0.0]     # his first missed game is not known the same or the next day

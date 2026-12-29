@@ -86,3 +86,18 @@ a player who already missed the team's last game stands in for a known absence.
 season. A regular = a skater who played 5 or more of them. Missing = did not play the latest one. Load = sum of the missing regulars'
 average minutes. Input: home load minus visitor load, added to idea 4's five inputs; standard test. It uses its check only if, on the build
 seasons, the load's coefficient has a 95% range (day bootstrap) that excludes zero, and the test's CLV x bets per season beats idea 4's.
+**Result, 2026-12-28: passes the build seasons and its check, at the assumed price.** Load coefficient range -0.00101 to -0.00063 (excludes zero):
+18 missing regular minutes move the line about 0.4 points against that team. Build: bar 1%, 102 bets a season, CLV +1.45% (+0.63% to +2.29%).
+Check (third check used, so a 98.3% range): 145 bets, 99 a season, CLV **+2.45% (+1.00% to +4.00%)**, 62% beat the close, return +0.6%.
+Seasons: +2.40% and +2.62%.
+**Same weak point as idea 4** (looked at after the check): at DraftKings' actual opening price, bar 0.5%, the check gives 103 bets (70 a season) at
++0.62% (-0.58% to +1.87%). In our own log the real move follows the predicted one at a slope of 0.45 from the first snapshot and 0.11 from 5 a.m.
+**Frozen for the forward test, beside idea 4 and under the same rule** (bar 0.5% at DraftKings' price; two ideas read, so each gets a 97.5%
+range): -0.01492 + 0.16783 x market gap + 0.03245 x model gap + 0.01633 x form - 0.08274 x tired home + 0.05864 x tired visitor - 0.00082 x load.
+
+## Idea 7: more kinds of tiredness
+**Why.** The opener underrates teams that played yesterday, so it may also underrate other strain: three games in four nights, long flights,
+time-zone jumps.
+**Rule.** Three inputs added to idea 5, each home minus visitor: played both of the last two possible game days within four nights (three
+games in four nights, counting tonight); thousands of miles travelled since the last game; time zones crossed (absolute). Standard test. It
+uses its check only if at least one new coefficient's 98.3% range (three looked at) excludes zero on the build seasons and CLV x bets per season beats idea 5's (148).

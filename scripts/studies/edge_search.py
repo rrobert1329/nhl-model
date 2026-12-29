@@ -3,6 +3,7 @@ inputs of ideas 2 and 3. Rules and results: docs/edge_search_log.md. Needs edge_
 Usage: python -m scripts.studies.edge_search --idea 2|3 [--check]   (--check uses up the idea's one look at the check games)
 """
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 import pandas as pd
@@ -11,7 +12,7 @@ from nhl import settings
 from nhl.card.goalies import _starters
 from nhl.card.odds import _prob
 from nhl.engine.calibrate import _logit
-from scripts.studies.edge_shrink import load_games, model_chances
+from scripts.studies.edge_shrink import _get, load_games, model_chances
 
 BUILD, BEST_TOTAL = (2023, 2024), 1.032
 
@@ -235,9 +236,64 @@ def inputs4(d) -> pd.DataFrame:
     return d
 
 
+SUMMARY = "https://site.api.espn.com/apis/site/v2/sports/hockey/nhl/summary"
+
+
+def ice_times(game) -> list:
+    """(game_id, side, player, minutes) for every skater who played in one game, from ESPN's box score."""
+    out = []
+    for t in (_get(SUMMARY, dict(event=game.id)).get("boxscore") or {}).get("players", []):
+        side = "home" if t.get("homeAway", {0: "away", 1: "home"}.get(t.get("displayOrder", 0) - 1)) == "home" else "away"
+        for g in t["statistics"]:
+            if g.get("name") not in ("forwards", "defenses", "skaters"):
+                continue
+            for a in g["athletes"]:
+                m, sec = (a["stats"][g["labels"].index("TOI")].split(":") + ["0"])[:2] if a.get("stats") else ("0", "0")
+                if int(m) * 60 + int(sec) > 0:
+                    out.append((game.game_id, side, a["athlete"]["id"], int(m) + int(sec) / 60))
+    return out
+
+
+def missing_load(toi, d) -> np.ndarray:
+    """Average minutes of the regulars who missed the team's latest game two or more days before; home minus visitor (idea 5).
+    toi: game_id, game_date, season, team, player, minutes."""
+    by = {}
+    for (team, season), g in toi.groupby(["team", "season"]):
+        by[team, season] = [(day, dict(zip(x.player, x.minutes))) for (day, _), x in g.sort_values("game_date").groupby(["game_date", "game_id"])]
+
+    def load(team, season, day):
+        past = [p for t, p in by.get((team, season), []) if t <= day - pd.Timedelta(days=2)][-10:]
+        n = pd.Series([p for g in past for p in g]).value_counts()
+        return sum(np.mean([g[p] for g in past if p in g]) for p in n.index[n >= 5] if p not in past[-1]) if past else 0.0
+    h, a = ([load(t, s, x) for t, s, x in zip(d[k], d.season, d.game_date)] for k in ("home", "away"))
+    return np.array(h) - np.array(a)
+
+
+def inputs5(d) -> pd.DataFrame:
+    path = settings.WORK_DIR / "ice_times.parquet"
+    if not path.exists():
+        with ThreadPoolExecutor(12) as ex:
+            r = [x for g in ex.map(ice_times, d[["game_id", "id"]].itertuples()) for x in g]
+        pd.DataFrame(r, columns=["game_id", "side", "player", "minutes"]).to_parquet(path)
+    t = pd.read_parquet(path).merge(d[["game_id", "season", "game_date", "home", "away"]], on="game_id")
+    t["team"] = np.where(t.side == "home", t.home, t.away)
+    print("skaters per team game:", t.groupby(["game_id", "side"]).size().describe()[["count", "min", "50%", "max"]].to_dict())
+    d["load"] = missing_load(t, d)
+    return d
+
+
+def coef_range(d, x, name, boot=1000):
+    """The 95% range of one input's coefficient on the build seasons, whole game days resampled."""
+    b0 = d[d.season.isin(BUILD)].reset_index(drop=True)
+    g, r = [np.asarray(v) for v in b0.groupby("game_date").indices.values()], np.random.default_rng(59)
+    f = [fit_move(b0.iloc[np.concatenate([g[i] for i in r.integers(0, len(g), len(g))])], x)[1 + x.index(name)] for _ in range(boot)]
+    return np.percentile(f, [2.5, 97.5])
+
+
 BARS = (0.0, 0.005, 0.01, 0.015, 0.02)
 IDEAS = {"0": ["gap0"], "2": ["gap"], "3": ["gap", "form", "home_tired", "away_tired"],
-         "4": ["mkt_gap", "gap", "form", "home_tired", "away_tired"], "4-": ["gap", "form", "home_tired", "away_tired"]}   # 0 = today's model, for comparison
+         "4": ["mkt_gap", "gap", "form", "home_tired", "away_tired"], "5": ["mkt_gap", "gap", "form", "home_tired", "away_tired", "load"],
+         "4-": ["gap", "form", "home_tired", "away_tired"]}   # 0 = today's model, for comparison
 
 if __name__ == "__main__":
     a = argparse.ArgumentParser(description=__doc__)
@@ -248,4 +304,8 @@ if __name__ == "__main__":
     d = inputs()
     d["gap0"] = _logit(d.p) - _logit(d.open)
     old = v.idea in "023"
-    standard_test(d if old else inputs4(d), IDEAS[v.idea], v.check, v.level, (0.0,) if old else BARS)
+    d = d if old else inputs4(d)
+    if v.idea == "5":
+        d = inputs5(d)
+        print("load coefficient range:", coef_range(d, IDEAS["5"], "load").round(5))
+    standard_test(d, IDEAS[v.idea], v.check, v.level, (0.0,) if old else BARS)
