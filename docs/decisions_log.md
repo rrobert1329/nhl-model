@@ -859,3 +859,15 @@ Numbering note (2026-12-22): this rule was D49 on its branch; renamed D51 when m
   unless Ryne picks another from that table. Also shown: the same at today's w = 1.
   **Reported, decides nothing:** the slopes against our own first and 5 a.m. snapshots; the version whose ratings miss the
   last day's games (what a bet placed the day before would know).
+- **D56 result, 2026-12-29.** 4,510 games with an opening price (2023-24: 1,268; 2024-25: 1,312; 2025-26: 1,312; 2026-27 to
+  Dec 27: 618). w_move 0.16 (0.14 to 0.19), above 0 in every season (0.18, 0.13, 0.19, 0.12); w_result 0.27 (-0.05 to 0.60),
+  in agreement. By the rule **w = 0.164**, stable. Gaps over 8 points held up as well as smaller ones (0.22, 0.17 to 0.27, vs
+  0.14), so by the rule **the 8-point no-bet limit is dropped**; the 5-point input check stays.
+  Bets at ESPN's one-book opener (margin about 4%) with this shrink: none with the limit on; without it 20 at a 0% bar, 1 at
+  1%, 0 at 2% and at today's 3%/5%. Without any shrink, today's bar made 1,208 bets that averaged -2.5% against the fair
+  close (-3.1% with the limit): the line does move toward us, but by less than the bookmaker's margin.
+  Reported only, our own log: slope against our first snapshot 0.00 (-0.10 to 0.10, 120 games) and against the 5 a.m. one
+  -0.12 (-0.23 to 0.01, 103 games). So the 0.164 is measured at the opener and is not shown to hold at 5 a.m. At the 5 a.m. best
+  prices, 120 games: 14 bets at a 0% bar (about 150 a season), 3 at 1%, 0 at today's bar; 49 with no shrink.
+  Real goalies 0.22, ratings a day older 0.16. Study: `scripts/studies/edge_shrink.py`. Today's bar leaves no plays, so the
+  choice of bar goes to Ryne before anything goes on the card.

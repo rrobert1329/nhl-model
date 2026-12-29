@@ -14,7 +14,7 @@ import requests
 
 from nhl import settings
 from nhl.card.goalies import _starters
-from nhl.card.odds import _prob, devig_power
+from nhl.card.odds import _prob, devig_power, fair_and_best
 from nhl.card.plays import american_to_decimal
 from nhl.engine import scoretable as st
 from nhl.engine.calibrate import _logit
@@ -172,7 +172,7 @@ def choose(s) -> float:
     return m if rlo <= m <= rhi else max(0.0, min(m, r))
 
 
-def bets(d, w, bars, limit=LIMIT) -> pd.DataFrame:
+def bets(d, w, bars, limit=LIMIT, cap=MAX_PLAYS) -> pd.DataFrame:
     """The bets D56's rule makes at the opening price: best EV first, at most 3 a day. w = one number or one per game."""
     p, rows = believe(d.p, d.open, w), []
     for side, q, mk, md, price, close, won in (
@@ -183,7 +183,43 @@ def bets(d, w, bars, limit=LIMIT) -> pd.DataFrame:
         rows.append(pd.DataFrame(dict(season=d.season, day=d.game_date, side=side, ev=ev, gap=md - mk, clv=dec * close - 1,
                                       units=np.where(won, dec - 1, -1.0)))[ok])
     b = pd.concat(rows).sort_values(["day", "ev"], ascending=[True, False], kind="stable")
-    return b.groupby("day").head(MAX_PLAYS)
+    return b.groupby("day").head(cap)
+
+
+def own_log(d) -> pd.DataFrame:
+    """Our own odds log (from Dec 8 2026), one row per game: the first snapshot, the morning one the card bets at, and
+    the last before the start. Fair chance (Pinnacle first) and best US prices, as on the card."""
+    o = pd.read_parquet(settings.WORK_DIR / "odds_log.parquet")
+    o["t"], o["start"] = pd.to_datetime(o.taken_at, utc=True, format="ISO8601"), pd.to_datetime(o.commence_utc, utc=True)
+    o = o[o.t < o.start]
+    o["game_date"] = o.start.dt.tz_convert("America/Chicago").dt.tz_localize(None).dt.normalize()
+    early = o[o.t.dt.tz_convert("America/Chicago").dt.tz_localize(None) < o.game_date + pd.Timedelta(hours=9)]
+    out = d[["game_date", "home", "away", "season", "p", "home_win"]]
+    for name, s, pick in (("first", o, "min"), ("am", early, "max"), ("last", o, "max")):
+        f = fair_and_best(s[s.t == s.groupby("game").t.transform(pick)]).drop(columns="commence_utc")
+        f["game_date"] = f.game.map(o.groupby("game").game_date.last()).astype(d.game_date.dtype)
+        f = f[["game_date", "home", "away", "fair_home", "taken_at", "best_home_price", "best_away_price"]].rename(
+            columns={"fair_home": name, "taken_at": f"{name}_at", "best_home_price": f"{name}_home", "best_away_price": f"{name}_away"})
+        out = out.merge(f, on=["game_date", "home", "away"])
+    return out.dropna().reset_index(drop=True)
+
+
+def own_report(d, w) -> list:
+    k = own_log(d)
+    L = ["## Our own odds log (reported only)", "", f"{len(k)} games, {k.game_date.min():%Y-%m-%d} to {k.game_date.max():%Y-%m-%d}.", "",
+         "| Price compared with | Games | Line moves toward us | Results |", "|---|---|---|---|"]
+    for name, at in (("First snapshot", "first"), ("5 a.m. snapshot", "am")):
+        g = k[k[f"{at}_at"] < k.last_at]
+        x = slopes(g, start=at, end="last")
+        L.append(f"| {name} | {len(g)} | {pct(x['move'])} | {pct(x['result'])} |")
+    cost = k.am_home.map(_prob) + k.am_away.map(_prob)
+    L += ["", f"Best US prices at 5 a.m. add up to {cost.mean():.2%} (100% = no margin at all).", "",
+          "Bets at those 5 a.m. best prices, no daily cap and no 8-point limit:", "",
+          "| Share believed, EV bar | Bets | Per season | Average claimed EV | CLV vs fair close | Beat the close | Return |", "|---|---|---|---|---|---|---|"]
+    k = k.rename(columns={"am": "open", "am_home": "open_home", "am_away": "open_away", "last": "close"})
+    for share in (w, 1.0):
+        L += [bet_row(f"{share:.2f}, {n}", bets(k, share, b, 1.0, 99), len(k) / 1312) for n, b in BARS.items()]
+    return L
 
 
 def pct(x):
@@ -230,10 +266,12 @@ def report(d) -> list:
     head = ["| EV bar | Bets | Per season | Average claimed EV | CLV vs fair close | Beat the close | Return |", "|---|---|---|---|---|---|---|"]
     L += ["", f"## Bets at the opening price, w fitted on the other seasons ({', '.join(f'{y}: {x:.3f}' for y, x in loo.groupby(d.season).first().items())})", "", *head,
           *[bet_row(n, bets(d, loo.to_numpy(), b), seasons) for n, b in BARS.items()], "",
+          "## The same without the 8-point limit", "", *head,
+          *[bet_row(n, bets(d, loo.to_numpy(), b, 1.0), seasons) for n, b in BARS.items()], "",
           "## The same with no shrink (w = 1)", "", *head,
           bet_row("today's 3% / 5%, 8-point limit", bets(d, 1.0, BARS["today's 3% / 5%"]), seasons),
           bet_row("today's 3% / 5%, no limit", bets(d, 1.0, BARS["today's 3% / 5%"], 1.0), seasons), ""]
-    return L
+    return L + own_report(d, w)
 
 
 def run(out, fetch=False) -> int:
