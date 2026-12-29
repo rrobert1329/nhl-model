@@ -30,3 +30,17 @@ def test_form_ignores_tonight():
     t = pd.DataFrame(dict(game_id=range(5), team="TOR", season=2024, game_date=pd.date_range("2024-10-10", periods=5),
                           goals_for=[3, 3, 3, 3, 9], goals_against=[1, 1, 1, 1, 0]))
     assert E.form(t).form.tolist() == [0, 0, 0, 2, 2]
+
+
+def test_market_rating_finds_the_stronger_team_and_ignores_recent_games():
+    r, days = np.random.default_rng(1), pd.date_range("2024-10-10", periods=60)
+    teams = ["TOR", "MTL", "BOS", "NYR"]
+    m = pd.DataFrame([(i, 2024, d, *r.choice(teams, 2, replace=False)) for i, d in enumerate(days)], columns=["game_id", "season", "game_date", "home", "away"])
+    s = dict(TOR=0.5, MTL=-0.5, BOS=0.0, NYR=0.0)
+    m["mkt_h"] = 1 / (1 + np.exp(-(0.2 + m.home.map(s) - m.away.map(s))))
+    tg = pd.DataFrame(dict(team=["X"], game_date=[days[0]]))
+    d = pd.DataFrame(dict(season=[2024], game_date=[days[-1]], home=["TOR"], away=["MTL"]))
+    got = E.market_rating(d, m, tg)[0]
+    assert got == pytest.approx(1.2, abs=0.15)
+    m.loc[m.game_date >= days[-2], "mkt_h"] = 0.01                         # yesterday's and today's closes are not used
+    assert E.market_rating(d, m, tg)[0] == got

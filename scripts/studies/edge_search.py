@@ -90,12 +90,12 @@ def predicted_close(d, x, b):
     return 1 / (1 + np.exp(-(_logit(d.open.to_numpy()) + np.column_stack([np.ones(len(d)), d[x]]) @ b)))
 
 
-def bets(d, pc) -> pd.DataFrame:
+def bets(d, pc, bar=0.0) -> pd.DataFrame:
     """Bets at the rebuilt opener whenever the predicted close makes them worth more than they cost."""
     pr, out = best_opener(d), []
     for s, q, c, w in (("home", pc, d.close, d.home_win), ("away", 1 - pc, 1 - d.close, ~d.home_win)):
         o = pd.DataFrame(dict(season=d.season, day=d.game_date, side=s, ev=q * pr[s] - 1, clv=pr[s] * c - 1, units=np.where(w, pr[s] - 1, -1.0)))
-        out.append(o[o.ev > 0])
+        out.append(o[o.ev > bar])
     return pd.concat(out)
 
 
@@ -109,16 +109,20 @@ def line(b, games, level=95) -> str:
             f"{hi:+.2%}), beat close {(b.clv > 0).mean():.0%}, return {b.units.mean():+.1%}")
 
 
-def standard_test(d, x, check=False, level=95):
-    """D59's standard test. d = games with open, close and the input columns x."""
+def standard_test(d, x, check=False, level=95, bars=(0.0,)):
+    """D59's standard test. d = games with open, close and the input columns x. The bar is the highest one that still gives 100 bets a
+    season on the build seasons (the first one if none does)."""
     b0, chk = d[d.season.isin(BUILD)], d[~d.season.isin(BUILD)]
     coef = fit_move(b0, x)
     move = np.column_stack([np.ones(len(b0)), b0[x]]) @ coef
     print("coefficients:", dict(zip(["const", *x], coef.round(4))), f"| predicted move sd {move.std() * 25:.2f} points")
-    parts = [bets(g, predicted_close(g, x, fit_move(b0[b0.season != y], x))) for y, g in b0.groupby("season")]
-    print("build:", line(pd.concat(parts), len(b0)))
+    pc = {y: predicted_close(g, x, fit_move(b0[b0.season != y], x)) for y, g in b0.groupby("season")}
+    built = {bar: pd.concat([bets(g, pc[y], bar) for y, g in b0.groupby("season")]) for bar in bars}
+    bar = max([b for b in bars if len(built[b]) / len(b0) * 1312 >= 100], default=bars[0])
+    for b, v in built.items():
+        print(f"build, bar {b:.1%}{' (used)' if b == bar else ''}:", line(v, len(b0)))
     if check:
-        print("CHECK:", line(bets(chk, predicted_close(chk, x, coef)), len(chk), level))
+        print("CHECK:", line(bets(chk, predicted_close(chk, x, coef), bar), len(chk), level))
 
 
 def form(tg) -> pd.DataFrame:
@@ -151,7 +155,89 @@ def inputs() -> pd.DataFrame:
     return d
 
 
-IDEAS = {"0": ["gap0"], "2": ["gap"], "3": ["gap", "form", "home_tired", "away_tired"]}   # 0 = today's model, for comparison
+def early_goalies(games, goalie_games) -> pd.DataFrame:
+    """The likely starters judged from games two or more days old: most starts in the last 10, or his partner if the team
+    played yesterday."""
+    s = _starters(goalie_games).assign(day=lambda x: pd.to_datetime(x.game_date)).sort_values("day", kind="stable")
+    by, out = {t: (g.day.to_numpy(), g.goalie_id.to_numpy()) for t, g in s.groupby("team")}, games.copy()
+    for side in ("home", "away"):
+        ids = []
+        for team, day in zip(games[side], pd.to_datetime(games.game_date)):
+            dates, who = by[team]
+            n = np.searchsorted(dates, np.datetime64(day - pd.Timedelta(days=1)))
+            c = pd.Series(who[max(0, n - 10):n]).value_counts()
+            tired = n < len(dates) and dates[n] == np.datetime64(day - pd.Timedelta(days=1))
+            ids.append(pd.NA if c.empty else c.index[1] if tired and len(c) > 1 else c.index[0])
+        out[f"{side}_starter_id"] = pd.array(ids, "Int64")
+    return out
+
+
+def played_yesterday(m, tg):
+    """Two columns of 0/1: home tired and visitor not; visitor tired and home not."""
+    t = tg.assign(day=pd.to_datetime(tg.game_date))
+    seen = set(zip(t.team, t.day))
+    prev = pd.to_datetime(m.game_date) - pd.Timedelta(days=1)
+    h, a = (np.array([(x, y) in seen for x, y in zip(m[s], prev)]) for s in ("home", "away"))
+    return (h & ~a).astype(float), (a & ~h).astype(float)
+
+
+def market_rating(d, closes, tg, half_life=30, penalty=1.0) -> np.ndarray:
+    """Closing log-odds each game should have, from closes of games two or more days before (idea 4). NaN with too little history."""
+    m = closes.sort_values("game_date").reset_index(drop=True)
+    teams = {t: i + 3 for i, t in enumerate(sorted(set(m.home) | set(m.away)))}
+
+    def design(g):
+        x = np.zeros((len(g), len(teams) + 3))
+        x[:, 0], (x[:, 1], x[:, 2]) = 1, played_yesterday(g, tg)
+        x[np.arange(len(g)), g.home.map(teams)] += 1
+        x[np.arange(len(g)), g.away.map(teams)] -= 1
+        return x
+    mx, my, day = design(m), _logit(m.mkt_h.to_numpy()), m.game_date.to_numpy().astype("datetime64[D]").astype(int)
+    dx, dd = design(d), pd.to_datetime(d.game_date).to_numpy().astype("datetime64[D]").astype(int)
+    pen = np.diag([1e-6] * 3 + [penalty] * len(teams))
+    out = np.full(len(d), np.nan)
+    for t in np.unique(dd):
+        past = day <= t - 2
+        w = 0.5 ** ((t - day[past]) / half_life)
+        b = np.linalg.solve(mx[past].T @ (mx[past] * w[:, None]) + pen, mx[past].T @ (w * my[past]))
+        now = dd == t
+        k = m[past & (m.season == d.season[now].iloc[0]).to_numpy()]
+        n = pd.concat([k.home, k.away]).value_counts()
+        enough = np.minimum(d.home[now].map(n).fillna(0), d.away[now].map(n).fillna(0)).to_numpy() >= 5
+        out[now] = np.where(enough, dx[now] @ b, np.nan)
+    return out
+
+
+def inputs4(d) -> pd.DataFrame:
+    """Idea 4's inputs, all from games two or more days before."""
+    path = settings.WORK_DIR / "edge_search_games4.parquet"
+    if path.exists():
+        return pd.read_parquet(path)
+    games, tg, gg = load_games()
+    c = pd.read_parquet(settings.WORK_DIR / "market_closes.parquet")[["game_id", "season", "game_date", "home", "away", "mkt_h"]]
+    c = pd.concat([c, d.loc[~d.game_id.isin(c.game_id), ["game_id", "season", "game_date", "home", "away", "close"]].rename(columns={"close": "mkt_h"})])
+    c["home"], c["away"] = c.home.replace("ARI", "UTA"), c.away.replace("ARI", "UTA")
+    d["mkt_gap"] = np.nan_to_num(market_rating(d, c.dropna(), tg) - _logit(d.open.to_numpy()))
+    p = pd.DataFrame(dict(game_id=games.game_id, p_early=model_chances(early_goalies(games, gg), tg, gg, 1)))
+    d = d.merge(p, on="game_id")
+    d["gap"] = _logit(d.p_early) - _logit(d.open)
+    t = tg.assign(day=pd.to_datetime(tg.game_date), diff=(tg.goals_for - tg.goals_against).astype(float)).sort_values("day")
+    by = {k: (g.day.to_numpy(), g["diff"].to_numpy()) for k, g in t.groupby(["team", "season"])}
+
+    def early_form(team, season, day):
+        days, v = by.get((team, season), (np.array([], "datetime64[ns]"), np.array([])))
+        v = v[:np.searchsorted(days, np.datetime64(day - pd.Timedelta(days=1)))][-10:]
+        return v.mean() if len(v) >= 3 else 0.0
+    h, a = ([early_form(x, s, y) for x, s, y in zip(d[k], d.season, d.game_date)] for k in ("home", "away"))
+    d["form"] = np.array(h) - np.array(a)
+    d["home_tired"], d["away_tired"] = played_yesterday(d, tg)
+    d.to_parquet(path)
+    return d
+
+
+BARS = (0.0, 0.005, 0.01, 0.015, 0.02)
+IDEAS = {"0": ["gap0"], "2": ["gap"], "3": ["gap", "form", "home_tired", "away_tired"],
+         "4": ["mkt_gap", "gap", "form", "home_tired", "away_tired"], "4-": ["gap", "form", "home_tired", "away_tired"]}   # 0 = today's model, for comparison
 
 if __name__ == "__main__":
     a = argparse.ArgumentParser(description=__doc__)
@@ -161,4 +247,5 @@ if __name__ == "__main__":
     v = a.parse_args()
     d = inputs()
     d["gap0"] = _logit(d.p) - _logit(d.open)
-    standard_test(d, IDEAS[v.idea], v.check, v.level)
+    old = v.idea in "023"
+    standard_test(d if old else inputs4(d), IDEAS[v.idea], v.check, v.level, (0.0,) if old else BARS)
