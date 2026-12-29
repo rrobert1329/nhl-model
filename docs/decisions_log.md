@@ -871,3 +871,6 @@ Numbering note (2026-12-22): this rule was D49 on its branch; renamed D51 when m
   prices, 120 games: 14 bets at a 0% bar (about 150 a season), 3 at 1%, 0 at today's bar; 49 with no shrink.
   Real goalies 0.22, ratings a day older 0.16. Study: `scripts/studies/edge_shrink.py`. Today's bar leaves no plays, so the
   choice of bar goes to Ryne before anything goes on the card.
+- **D56 decision, 2026-12-28, Ryne - Do not shrink yet.** "I'd rather have real edges than shrinking. Do not shrink yet." The
+  card stays as D55 left it (model's own chance, 3%/5% bars). The shrink code waits, unmerged, in PR 9. The 0.164 stays useful as
+  a yardstick: a model change that finds real edges should raise the share of our gap to the opener that the line follows.
