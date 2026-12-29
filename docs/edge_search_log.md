@@ -108,3 +108,15 @@ flag, so that input was crossed or not, instead of how many. Playing yesterday i
 ## Where this stands, 2026-12-28
 Seven ideas and the goalie rating fix tried; three checks used. Ideas 4 and 5 passed at an assumed best opening price. Neither is shown to
 pay at a price we could really take. More ideas on the same games cannot settle that; real opening prices can.
+
+## The standard test from idea 8 on: real opening prices
+Ryne approved the opening-price logger and it is live since 2026-12-28 (its first run saved 31 games, 18 with a price). Because ideas 4 and 5 hold only at an
+assumed price, every later idea is judged at DraftKings' **actual** opening prices, on the build seasons and on its check. Everything else
+is unchanged. This is stricter.
+
+## Idea 8: a market rating that knows which goalie played
+**Why.** The market rating is the strongest input (0.17). A close with the backup in net makes a team look weak, and tonight's likely
+goalie is left out. Published soccer work also finds ratings built from bookmaker odds forecast better than ratings built from results.
+**Rule.** Idea 4's ridge regression gets one more strength per goalie (penalty 3, against 1 for teams), filled with the real starters of past
+games. Tonight uses the likely goalie idea 4 already uses. All other inputs as in idea 5. It uses its check (the fourth, so a 98.75%
+range) only if, on the build seasons at actual prices, it gives 100 bets a season at +1% CLV. Shown beside it: idea 5 at the same prices.
