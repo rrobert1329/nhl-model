@@ -18,24 +18,25 @@ from nhl import settings
 from nhl.card.cashouts import goalie_status, summary, table, with_cash_cols
 from nhl.card.goalies import _starters, fetch_dailyfaceoff, parse_dailyfaceoff, project, score_projections
 from nhl.card.odds import fair_and_best, fetch_odds, odds_table
-from nhl.card.plays import LOG_COLS, american_to_decimal, append_day, cashed_out, plays, settle
+from nhl.card.plays import LOG_COLS, OLD_MODEL, american_to_decimal, append_day, cashed_out, plays, settle
 from nhl.card.slate import price_slate, slate, split_unknown_venues
+from nhl.engine import scoretable
 from nhl.engine.ratings import RatingParams, _norm_id
 from nhl.ingest.nhl_api import fetch_json, parse_scores
 from nhl.settings import season_of
 from nhl.teams import UnknownTeam, normalize_column
 
 CT = ZoneInfo("America/Chicago")
-N_SIMS = 10_000
 # per-play goalie columns the re-check keeps up to date (D50); the last check before the start is the close state
 WATCH_COLS = ["recheck_note", "goalie_close", "goalie_close_confirmed", "opp_goalie_close", "goalie_checked_at",
               "alert_sent"]
 
 
 def load_models():
-    """The committed model: ratings.json and sim.json (with the D43 overtime edge and shrink, if kept)."""
+    """The committed model (D55): ratings.json, sim.json with the score model's late-game rates, and score.json."""
     from scripts.studies.history_run import load_sim
-    return RatingParams.load(), load_sim()
+    sp = scoretable.load_params()
+    return RatingParams.load(), {**load_sim(), **sp["late"]}, sp
 
 
 def fetch_results(day) -> pd.DataFrame:
@@ -124,8 +125,10 @@ def _write(df, name):
 
 
 def _write_log(log):
-    """Save the bet log and, next to it, the cash-out record made from it (D53)."""
+    """Save the bet log and, next to it, the cash-out record made from it (D53). Rows without a model name are from
+    before D55, when the simulator made the picks."""
     log = with_cash_cols(log)
+    log["model"] = log.model.fillna(OLD_MODEL) if "model" in log else OLD_MODEL
     _write(log, "bet_log.parquet")
     table(log).to_csv(settings.WORK_DIR / "nhl_cashouts.csv", index=False)
 
@@ -137,9 +140,9 @@ def blocked(day) -> bool:
 
 
 def model_status() -> str:
-    """One truthful line about the model's grades (one-time results recorded in D42/D43)."""
-    return ("Phase 3 grade on 2025-26: FAIL (D42). The one retune (D43, early/late shrink) PASSED its grade on "
-            "2026-27 games to date (481 games, weak evidence)")
+    """One truthful line about the model's grade (one-time result recorded in D54)."""
+    return ("Score model, live on paper by Ryne's choice (D55). On 2025-26 it beat the old model on scores and win "
+            "chances but FAILED its grade on one test of four: too few games tied after 60 minutes (D54)")
 
 
 def snapshot(warns: list):
@@ -231,12 +234,12 @@ def card_md(day, games, starters, priced, fb, new, remaining, warns, yesterday_l
     return "\n".join(L + [""])
 
 
-def clv_summary(done: pd.DataFrame) -> str:
+def clv_summary(done: pd.DataFrame, model: str = "") -> str:
     """Totals for settled plays. Plays with no closing-line value (blank) are left out of the CLV numbers."""
     c = done.clv.dropna()
     cl = (f"average closing-line value {100 * c.mean():+.1f}%, beat the close {100 * (c > 0).mean():.0f}% "
           f"({len(c)} of {len(done)} plays have a closing-line value)") if len(c) else "no closing-line value yet"
-    return f"All settled plays so far: {len(done)}, {done.units.sum():+.2f} units flat, {cl}."
+    return f"All settled plays so far{model and f' ({model})'}: {len(done)}, {done.units.sum():+.2f} units flat, {cl}."
 
 
 def _yesterday(day, gg, warns) -> tuple[list, object]:
@@ -263,8 +266,9 @@ def _yesterday(day, gg, warns) -> tuple[list, object]:
         except Exception as e:
             warns.append(f"Could not settle earlier plays ({e}); they stay open.")
     done = log[log.result.isin(["win", "loss"]) & ~cashed_out(log)] if log is not None else []
-    if len(done):
-        lines.append(clv_summary(done))
+    if len(done):  # one record per model (D55), oldest first
+        by = done.model.fillna(OLD_MODEL) if "model" in done else pd.Series(OLD_MODEL, index=done.index)
+        lines += [clv_summary(d, m) for m, d in done.groupby(by, sort=False)]
     cash = summary(table(with_cash_cols(log))) if log is not None else ""
     if cash:
         lines.append(cash)
@@ -315,8 +319,8 @@ def morning(day, now=None) -> int:
             warns.append("DailyFaceoff page unreadable: every goalie comes from the fallback rule.")
         starters = project(games, html, _plus(gg, extra_gg), _plus(tg, extra_tg), day)
         _write(append_day(_read("goalie_log.parquet"), starters.assign(date=day), day, keep), "goalie_log.parquet")
-        params, sim = load_models()
-        priced = price_slate(games, starters, (tg, gg), params, sim, N_SIMS, extra_games=extra_tg)
+        params, sim, sp = load_models()
+        priced = price_slate(games, starters, (tg, gg), params, sim, sp, extra_games=extra_tg)
         table, remaining = snapshot(warns)
         if table is not None:
             fb = fair_and_best(table) if len(table) else pd.DataFrame(columns=["home", "away", "game", "commence_utc",
@@ -399,9 +403,9 @@ def recheck(day, now=None) -> int:
         todays = log[live & log.game_id.isin(changed)]
         log = with_cash_cols(log)
     if log is not None and len(todays):
-        params, sim = load_models()
+        params, sim, sp = load_models()
         priced = price_slate(games[games.game_id.isin(changed)], now_st[now_st.game_id.isin(changed)], (tg, gg),
-                             params, sim, N_SIMS, extra_games=extra_tg).set_index("game_id")
+                             params, sim, sp, extra_games=extra_tg).set_index("game_id")
         lines += ["## Plays in games whose starter changed", ""]
         for i, r in todays.iterrows():
             ph = priced.loc[r.game_id, "p_home"]

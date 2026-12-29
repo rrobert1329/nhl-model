@@ -1,6 +1,6 @@
 """Tonight's games and the model's price for each (D44). Reads the NHL schedule for the day, builds rows shaped like
-the engine's game table (rest, back-to-back, travel from each team's last game), and simulates each game three
-ways: with the projected goalies, with the home team's other goalie, and with the away team's other goalie.
+the engine's game table (rest, back-to-back, travel from each team's last game), and prices each game with the
+score model (D54, live since D55: one table of 60-minute scores, then overtime) three ways: with the projected goalies, with the home team's other goalie, and with the away team's other goalie.
 Ratings learn only from games before today, so tonight's games can never change them.
 """
 import numpy as np
@@ -8,17 +8,14 @@ import pandas as pd
 import requests
 
 from nhl.card.goalies import _starters
-from nhl.engine.calibrate import shrink_probs
 from nhl.engine.arenas import NEUTRAL_VENUES
 from nhl.engine.games import build_games
 from nhl.engine.ratings import _norm_id, expected_goals
-from nhl.engine.simulate import remove_en, simulate
+from nhl.engine.scoretable import adjusted_goals, home_win, overtime_home_chance, price_tables
 from nhl.ingest.nhl_api import fetch_json
 from nhl.settings import season_of
 from nhl.teams import normalize_column
 
-SEED = 20261208
-ALT_SIMS = 4_000
 SLATE_COLS = ["game_id", "game_date", "start_utc", "home", "away", "season", "neutral", "venue", "venue_tz"]
 
 
@@ -81,16 +78,21 @@ def other_goalie(team, starter, day, goalie_games):
     return None if s.empty else _norm_id(s.goalie_id.value_counts().index[0])
 
 
-def _p_home(rows, team_games, goalie_games, params, sim, n_sims, seed):
+def _p_home(rows, team_games, goalie_games, params, sim, sp):
+    """Home-win chance: ahead after 60 minutes + tied x wins after that. Its own pull toward average (gap_early,
+    gap_late) replaces the D43 shrink, so nothing is shrunk afterwards."""
+    if sp["sigma0"]:
+        raise ValueError("score.json has rating uncertainty on (sigma0), but the card does not feed it games played")
     xg = expected_goals(rows, team_games, goalie_games, params, unlock_locked=True)
     if xg[["home_xg", "away_xg"]].isna().any().any():
         raise ValueError("no expected goals for some of tonight's games (no history?)")
-    r = simulate(remove_en(xg.home_xg, sim), remove_en(xg.away_xg, sim), sim, n_sims, seed)
-    return shrink_probs(r.p_home_win, rows.game_date, sim)  # D43 shrink, once
+    home, away = adjusted_goals(xg.home_xg, xg.away_xg, xg.league_goals, rows.neutral, rows.game_date, sim, sp,
+                                params.home_ice)
+    return home_win(price_tables(home, away, 0.0, sim, sp), overtime_home_chance(home, away, sim))
 
 
-def price_slate(slate, starters, inputs, params, sim, n_sims=10_000, seed=SEED, extra_games=None) -> pd.DataFrame:
-    """Home-win chance per game: projected goalies (n_sims), and with each side's other goalie (4,000 sims).
+def price_slate(slate, starters, inputs, params, sim, sp, extra_games=None) -> pd.DataFrame:
+    """Home-win chance per game: projected goalies, and with each side's other goalie. sp = score.json settings.
     inputs = (team_games, goalie_games); only rows dated before the slate day are used. extra_games = last night's
     games not in team_games yet (from the NHL feed, no xG): used for rest, travel and last game only, never ratings."""
     tg, gg = inputs
@@ -103,11 +105,11 @@ def price_slate(slate, starters, inputs, params, sim, n_sims=10_000, seed=SEED, 
     for s in ("home", "away"):
         rows[f"{s}_starter_id"] = rows[f"{s}_starter_id"].where(rows[f"{s}_starter_id"].map(_norm_id).isin(known), pd.NA)
     out = rows[["game_id", "game_date", "home", "away"]].copy()
-    out["p_home"] = _p_home(rows, tg, gg, params, sim, n_sims, seed)
+    out["p_home"] = _p_home(rows, tg, gg, params, sim, sp)
     for s in ("home", "away"):
         alt = [other_goalie(t, g, day, gg) for t, g in zip(rows[s], rows[f"{s}_starter_id"])]
         out[f"{s}_alt_goalie"] = alt
         alt_rows = rows.assign(**{f"{s}_starter_id": pd.array([a if a in known else pd.NA for a in alt], "Int64")})
-        out[f"p_home_alt_{s}_goalie"] = _p_home(alt_rows, tg, gg, params, sim, ALT_SIMS, seed)
+        out[f"p_home_alt_{s}_goalie"] = _p_home(alt_rows, tg, gg, params, sim, sp)
     first = ["game_id", "p_home", "p_home_alt_home_goalie", "p_home_alt_away_goalie"]
     return out[first + [c for c in out.columns if c not in first]]

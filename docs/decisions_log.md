@@ -720,3 +720,105 @@ Numbering note (2026-12-22): this rule was D49 on its branch; renamed D51 when m
   go-live test are unchanged (D52), and this record decides nothing by itself: one bet swings it by a unit or more, so
   it needs many bets before it says anything. The four alerts already sent (PHI 12-21; STL, DET, NJD 12-22) are filled
   in from the goalie-watch job logs, whole percents only; all four had already settled when this was written.
+
+- **D54. 2026-12-28, Ryne - Score-first model: one score grid prices moneyline, puck line and total (rules written and
+  committed before any of its numbers was computed).** Ryne: "build the score model", "let the last full season be the
+  holdout season for the score build", and carry rating uncertainty into the simulation.
+  **What it is.** The model's product is one table per game: the chance of every final score. Every market is a sum of
+  cells of that table, so the prices can never disagree. The table comes from the simulator's own rules (60 one-minute
+  steps, score effects, pulled goalies, 3-on-3, shootout), added up exactly instead of played out with random numbers,
+  because random noise at 10,000 copies is bigger than the gains being judged. A test must show it equals `simulate()`.
+  Betting lines are never an input; the market is a yardstick only.
+  **Seasons.** Fit on 2015-2022 (tuning), check on 2023-2024. **2025-26 is the holdout: never fitted on, scored once,
+  after every keep/drop choice is committed.** 2026-27 to date is reported next to it and decides nothing.
+  **Already seen, so not fully fresh:** 2025-26 win chances were graded in D42/D43 and used again in D45, D49 and the
+  2026-12-28 calibration check (which found the December stretch s_late hurt there). That finding is not acted on here:
+  the shrink may change only on tuning and check seasons. The 2015-2022 overtime, empty-net and average-total gaps (D41)
+  are also known. Not looked at by this build before writing: 2025-26 score or total results. A separate thread is
+  measuring today's model's score accuracy, 2025-26 included; its report is read only after the holdout is scored.
+  **Main score.** Score log loss = average of -ln(chance the table gave the real final score), 10+ goals counted as 10,
+  shootout winner +1. Lower is better. Not the share of exact scores hit.
+  **Pieces, in this order, each judged on top of those kept before it:**
+  (A1) *late-game rates by time*: score effects measured as in D38 but in three time bands (first 40 minutes, minutes
+  40-55, last 5), and empty-net scoring measured separately for a deficit of 1, 2 and 3. Measured, not tuned.
+  (A2) *ties*: only if regulation ties are still more than 0.5 points below real on the tuning seasons: one factor on the
+  chance of being tied after 60 minutes, fitted by maximum likelihood on the tuning seasons.
+  (B) *goal level and total*: total expected goals T becomes c x L x (T / L)^t, L = the league's running average total
+  that day; c and t fitted by score log loss on the tuning seasons; each side keeps its share of T.
+  (C) *rating uncertainty*: each team's attack and each team's defence gets a random error (on the log scale, average
+  goals unchanged) with spread s0 x sqrt(k / (k + games played this season)); s0 in {0, .05, .10, .15, .20, .25, .30},
+  k in {10, 20, 40, 80}; best score log loss on the tuning seasons.
+  (D) *one win chance*: the D43 shrink is applied to the table itself: every home-win cell is multiplied by one number and
+  every away-win cell by another, so the table's home-win chance equals the shrunk chance exactly. This is always on
+  (Ryne's requirement), not up for a drop. If C is kept, s_early and s_late are refitted on the tuning seasons (C already
+  pulls early chances in, so using both as they are would count it twice) and the refit replaces D43's two values only
+  if it passes the keep rule on moneyline log loss.
+  **Keep rule (D25's numbers):** a piece is kept if tuning score log loss drops by at least 0.0005, AND check-season score
+  log loss is not worse by more than 0.0005, AND moneyline log loss is not worse by more than 0.0005 on either.
+  Realism is reported against D41's bar (overtime and empty-net shares within 1.5 points, average total within 0.10).
+  **Holdout verdict, 2025-26, once. PASS needs all of:** (1) score log loss lower than today's simulator table and lower
+  than a table that gives every game the tuning seasons' average score frequencies; (2) totals honest: for over 5.5 and
+  over 6.5, |z| <= 1.96 between real and predicted overs, and the calibration slope's 95% range contains 1;
+  (3) moneyline log loss not worse than the live card's chance by more than 0.0005. The bootstrap share of resamples
+  where the new table beats today's is reported and called "clear" at 95% or more, "weak" below; it does not decide.
+  **Yardstick, decides nothing:** the closing line's implied score table on the games that have one.
+  **The card.** Nothing the card bets on changes in this build, pass or fail. A pass is a proposal for Ryne; totals and
+  puck lines would start as paper only. A fail is recorded and nothing is refitted on 2025-26.
+- **D54 amendment 1, 2026-12-28, Ryne, before any number was computed: regulation only.** Ryne: "Continue on with just the
+  regulation, and we'll build the overtime models separately." So:
+  (1) The table is the score after 60 minutes, ties included. It is judged on the real 60-minute score (a game that went to
+  overtime was tied at the loser's goals). Everything above that says "score log loss" means this.
+  (2) Overtime and shootout are a separate piece, added later: chance to win = chance ahead after 60 + chance tied x
+  chance to win after that. Until that model exists the second part is today's rule (D38), used only as a stand-in.
+  A book's total needs no overtime model: a tied game always ends with exactly one more goal, so the full-game total
+  follows from the 60-minute score. Verdict test 2 stays on full-game over 5.5 and 6.5, worked out that way.
+  (3) Piece (D) becomes the same idea inside the goals: the gap between the two sides' expected goals (log scale) is pulled
+  toward the average home edge by d_early (October-November) and d_late (December on), fitted by score log loss on the
+  tuning seasons after C, kept or dropped by the keep rule. It takes the place of D43's shrink in this model, so there
+  is no patch after the table and nothing to disagree with it. The order is A1, A2, B, C, D.
+  (4) The guard in the keep rule is the log loss of the three-way regulation result (home / tie / away) instead of the
+  moneyline. Verdict test 3 (moneyline, stand-in overtime, vs the live card's D43 chance) stays. Added verdict test
+  (4): regulation ties, |z| <= 1.96 between real and predicted.
+  (5) Seen since D54 was written: the coordinator passed on the headline of the score-accuracy report, which covers
+  recent seasons (totals lean about twice as hard as they should, suggested keeping about 70% of the lean on totals and
+  90% on goal difference; empty-net goals and ties too few). B and D are still fitted on 2015-2022 only, not set to those numbers. The report's own
+  2025-26 rows are not read until the holdout is scored.
+- **D54 first fit, 2026-12-28 (2025-26 not loaded).** Tuning score log loss 3.73510 -> 3.72671, check 3.80741 -> 3.79753.
+  A1 kept, A2 kept (tie weight 1.089), B kept (keep 58% of the lean on totals), C rating uncertainty dropped (every spread
+  above 0 was worse, more so the bigger it was), D kept (gap keeps 69% in October-November, 95% after). Games with a
+  late empty-net goal stayed too rare (24.6% vs 27.4%) and one-goal regulation wins too common (22.0% vs 20.0%).
+- **D54 amendment 2, 2026-12-28, written after seeing those tuning and check numbers and before the holdout.** Why the
+  empty-net gap survives, found on the tuning seasons: the model has the score at 55:00 right and about the right
+  *number* of late empty-net goals (0.306 a game vs 0.295 real), but bunches them: 1.24 per game that has one, against
+  1.08 real. Two causes: the model can score several in one minute, and it keeps the goalie out as if no empty-net goal had just
+  gone in. New measured piece **(A3)**, no knob to tune: at most one empty-net goal a minute, and separate measured
+  pull shares for before and after the game's first late empty-net goal. Order: A1, A3, A2, B, C, D, same keep rule, every later piece
+  refitted. Nothing else is added before the holdout is scored.
+- **D54 final fit, 2026-12-28, committed before the holdout is scored** (`nhl/params/score.json`). Tuning score log loss
+  3.73510 -> 3.72600, check 3.80741 -> 3.79801. Kept: A1; A3; A2 (tie weight 1.088); B (level 1.008, keep 0.588); D (gap
+  0.701 in October-November, 0.972 after). Dropped: C, rating uncertainty (best spread is 0). Realism bar (D41) on the tuning
+  seasons: ties 22.6% vs 22.6% real, pass; average total 5.72 vs 5.72, pass; games with a late empty-net goal 24.3% vs
+  27.4%, **miss**: A3 improved the scores but did not close this gap, so its explanation was at best partly right.
+- **D54 holdout result, 2026-12-28, scored once: FAIL (test 4, regulation ties).** 2025-26, 1,312 games: (1) score log loss
+  3.7604 vs today 3.7692 and average table 3.7871, pass, better in 99.2% of resamples (clear); (2) totals pass (over 5.5
+  z 1.08, slope 1.30, 0.54-2.06; over 6.5 z 0.96, slope 1.21, 0.46-1.96); (3) moneyline 0.6870 vs live card 0.6897, pass;
+  (4) ties after 60 minutes 24.8% real vs 22.2%, z 2.30, **fail**. 2026-27 to Dec 6 (information only, 481 games): slightly
+  worse than today, 3.7935 vs 3.7890, moneyline 0.6580 vs 0.6552. Yardstick, 4,417 games: new 3.7864, today 3.7941,
+  closing line 3.7822. The rule is not loosened: the model is not proposed for the card, the card is unchanged, and
+  nothing is refitted on 2025-26. Also seen before the holdout was scored: the score-accuracy check had scored today's
+  model and two similar fixes on 2025-26 before Ryne named it the holdout. Report: `docs/score_model_report.md`.
+- **D55. 2026-12-29, Ryne - The score model goes live on the daily card (paper bets), overriding D54's fail.** Ryne, on
+  the one failed test (too few games tied after 60 minutes): "Ok well leave it alone." And: "I don't see the point in
+  running along side. I'm paper trading anyway so we can take this one live. We've established we're trying to beat the
+  opener not the close." D54's verdict stays a FAIL; this is a choice made knowing it, not a new grade.
+  (1) The home-win chance on the card now comes from the score table (`nhl/params/score.json` as fitted, nothing refitted):
+  ahead after 60 minutes + tied x today's simple overtime rule. The same calculation prices the backup-goalie check and
+  the goalie watch. D43's shrink is no longer applied; the score model has its own pull toward average.
+  (2) Moneyline plays only. Totals and the puck line are not bet or shown (empty-net goals are still too rare).
+  (3) The bet log's `model` column says who made each pick: "score model" from now on, "simulator" for every earlier row. The
+  card shows a separate record for each.
+  (4) Claude's call, Ryne can change it: the go-live test (D44) and the 300-play rework rule count only the live model's own
+  plays, so they start again at zero.
+  (5) The EV bars, stakes, goalie rules and alerts are unchanged. Known at the time: on 481 games of 2026-27 the score model was
+  slightly worse than the simulator (D54). Before going live, 131 card games of Dec 8-27 were priced both ways: the two differ by
+  1.7 points on average and 4.7 at most, and the new chances sit closer to 50% (10.0 points away on average, was 11.6).
