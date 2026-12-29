@@ -185,6 +185,22 @@ predicted move is left at our first snapshot, 25 hours before the game. Betting 
 ideas were tried on the same seasons.
 **Frozen** in `scripts/studies/edge_frozen.json` (fitted on the build seasons only, bar 1.5%).
 
+## Audit of idea 11's opening prices (2026-12-28, after its check; formula and rule unchanged)
+Asked because +3.80% is a big step up from idea 10. These are extra looks at seasons already used, so they can only weaken the result, not confirm it.
+- **Does ESPN rewrite its openers?** No sign of it: 0 of 18 moneyline and total openers changed on a re-read under an hour later, some with the game under way. ESPN gives **no
+  times**, and its price history is empty, so when and how long each opener was on offer cannot be checked for past games.
+- **Are they real prices?** Against our own log (133 games, Dec 8-27, moneylines only) the opener matches the first DraftKings price we saw exactly in 38% of games, and
+  in 58% (7 of 12) when we first looked over 30 hours before the game. Other books' first prices agree with it (correlation 0.99). No totals overlap yet.
+- **Is ESPN's close real?** It is 1.0 point from Pinnacle's last price on average with no lean (116 games). Over all 4,510 games results follow the close, and the opener
+  adds nothing on top, so in-game prices among the openers are not a wide problem.
+- **Were past moves known in time?** In our log, openers normally appear between 8:43 p.m. two days before and 4:43 p.m. the day before (one day's games were up earlier). A late game two
+  days before could therefore overlap. Using only prices, goals and line-ups from three or more days before (four or more), refitted: check CLV +3.04%, +2.24% to +3.86%
+  (+2.87%, +2.02% to +3.72%), 95% ranges. The pass survives; +3.0% is the safer number.
+- **Totals.** On the 126 bets whose line did not change, prices alone give +4.4%, so it is not the 5.5 / 6.5 curve. Without the four commonest teams: +4.3% on 79 bets. Drift
+  is not what makes totals work: without it 84 bets gave +6.5%.
+- **Not settled: could the price be had?** Of the 11 moneyline bets the formula picks in our log, 4 still had the opener or better at our first look (about 25 hours before). CLV
+  was +0.5% at the opener and -1.5% at the price we saw. Too few to judge, but it is the main risk. The live test measures it, using the price when we first see it.
+
 ## The live test of idea 11 (written and committed before any of its games)
 Code: `scripts/studies/edge_forward.py`. Only games whose price our hourly log saw appear, starting with openers first seen after this commit. Bets are at the price **on offer when we
 first saw it**, not ESPN's stated opener, so our own delay counts against us. Both markets, bar 1.5%, frozen formula, ESPN's closing price. Read twice, at 50
