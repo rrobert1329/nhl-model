@@ -1,6 +1,7 @@
 # Opening-price log (D59): once an hour, saves DraftKings' opening and current moneylines for the next three days from ESPN's
 # free feed, with the time we first saw them. When new ones appear, also every US sportsbook's price (at most 2 calls a day, 4 odds
 # credits). For the edge study only: the card never reads these files.
+# It also keeps past games' prices and line-ups up to date for the card's formula (D61).
 name: opener-log
 on:
   workflow_dispatch:
@@ -10,7 +11,7 @@ concurrency: {group: opener-log, cancel-in-progress: false}
 jobs:
   openers:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 25
     env:
       NHL_DATA_DIR: ${{ github.workspace }}/data
       RCLONE_CONFIG_GDRIVE_TYPE: ${{ secrets.RCLONE_CONFIG_GDRIVE_TYPE }}

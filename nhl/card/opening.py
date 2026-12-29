@@ -21,7 +21,8 @@ from scripts.studies.edge_shrink import ODDS, _events, _get, _prices
 
 FROZEN = json.loads((Path(es.__file__).with_name("edge_frozen.json")).read_text())
 BAR = FROZEN["bar"]
-MIN_PRICED = 0.9      # share of the season's games that must have prices; fewer = ESPN gave empty answers, so no plays
+MIN_PRICED = 0.9      # share of the season's games that must have prices; fewer = no plays
+PRICE_COLS = ["home", "away", "commence_utc", "book", "side", "line", "american"]
 TOTAL_COLS = ["date", "game_id", "commence_utc", "home", "away", "side", "line", "american", "book", "decimal", "goals", "ev", "bar",
               "stake_flat", "result", "units", "clv", "taken_at", "model"]
 
@@ -44,8 +45,8 @@ def _history_row(e) -> dict | None:
 
 
 def update_history(day, tg, warns) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """(lines, minutes) of this season's games before `day`: saved in work/, only missing games are downloaded. One request at a time:
-    asked for many at once, ESPN sends GitHub's machines empty answers (seen 2026-12-29)."""
+    """(lines, minutes) of this season's games before `day`: saved in work/, only missing games are downloaded.
+    ESPN shows no odds to GitHub's machines on the West Coast (seen 2026-12-29): after 5 blanks in a row we stop asking for prices."""
     day = pd.Timestamp(day)
     g = tg[(tg.season == settings.season_of(day.date())) & tg.is_home.astype(bool) & ~tg.playoff.astype(bool)]
     g = g.assign(game_date=pd.to_datetime(g.game_date)).rename(columns={"team": "home", "opponent": "away"})
@@ -53,15 +54,18 @@ def update_history(day, tg, warns) -> tuple[pd.DataFrame, pd.DataFrame]:
     paths = [settings.WORK_DIR / f"{n}.parquet" for n in ("line_history", "skater_minutes")]
     lines, mins = (pd.read_parquet(p) if p.exists() else pd.DataFrame(columns=["game_id"]) for p in paths)
     need = g[~g.game_id.isin(lines.game_id) | ~g.game_id.isin(mins.game_id)]
-    new_l, new_m = [], []
+    new_l, new_m, blank = [], [], 0
     for d, x in need.groupby("game_date"):
         for e in _events(f"{d:%Y%m%d}"):
             r = x[(x.home == e["home"]) & (x.away == e["away"])]
             if r.empty:
                 continue
             r = r.iloc[0]
-            if r.game_id not in set(lines.game_id) and (p := _history_row(e)):
-                new_l.append({**r, **p})
+            if r.game_id not in set(lines.game_id) and blank < 5:
+                p = _history_row(e)
+                blank = 0 if p else blank + 1
+                if p:
+                    new_l.append({**r, **p})
             if r.game_id not in set(mins.game_id):
                 new_m += es.ice_times(pd.Series(dict(id=e["id"], game_id=r.game_id)))
     if new_l:
@@ -79,15 +83,14 @@ def update_history(day, tg, warns) -> tuple[pd.DataFrame, pd.DataFrame]:
     return lines, mins.merge(g, on="game_id")
 
 
-def current_prices(day) -> pd.DataFrame:
-    """DraftKings' price on offer now for each of the day's games (ESPN): home, away, now_home, now_away, line, over, under."""
-    rows = []
-    for e in _events(f"{pd.Timestamp(day):%Y%m%d}"):
-        x = next((i for i in _get(ODDS.format(e["id"])).get("items", []) if i["provider"]["name"] == "DraftKings"), {})
-        ml = [pd.to_numeric(str(((((x.get(s) or {}).get("current") or {}).get("moneyLine")) or {}).get("american")).replace("EVEN", "100").replace("+", ""),
-                            errors="coerce") for s in ("homeTeamOdds", "awayTeamOdds")]
-        rows.append({**e, "now_home": ml[0], "now_away": ml[1], **_total(x.get("current") or {})})
-    return pd.DataFrame(rows, columns=["id", "game_date", "home", "away", "now_home", "now_away", "line", "over", "under"])
+def current_prices(table, totals) -> pd.DataFrame:
+    """DraftKings' price on offer now: home, away, now_home, now_away, line, over, under (decimal). table = odds_table's snapshot,
+    totals = fetch_totals. Not from ESPN: it hides odds from some of GitHub's machines."""
+    m = table[table.book == "draftkings"].assign(side=lambda x: "now_" + x.side).pivot_table(
+        index=["home", "away", "commence_utc"], columns="side", values="american", aggfunc="first").reindex(columns=["now_home", "now_away"]).reset_index()
+    t = totals[totals.book == "draftkings"].assign(dec=lambda x: x.american.map(american_to_decimal).astype(float)).pivot_table(
+        index=["home", "away", "commence_utc", "line"], columns="side", values="dec", aggfunc="first").reindex(columns=["over", "under"]).reset_index()
+    return m.merge(t.drop_duplicates(["home", "away", "commence_utc"]), on=["home", "away", "commence_utc"], how="left")
 
 
 def _last10(tg, value) -> dict:
@@ -117,13 +120,13 @@ def score_model(games, starters, tg, gg, extra_tg, params, sim, sp) -> pd.DataFr
 
 def predict(games, now, lines, mins, tables, extra, models) -> pd.DataFrame:
     """One row per game: p_close (expected no-vig closing chance of the home side) and goals_close (expected closing total in goals).
-    now = current_prices; tables = (team_games, goalie_games); extra = last night's rows of both; models = card.load_models()."""
+    now = current_prices (tonight only); tables = (team_games, goalie_games); extra = last night's rows of both; models = card.load_models()."""
     (tg, gg), (xtg, xgg) = tables, extra
     day = pd.Timestamp(games.game_date.iloc[0])
     tg, gg = tg[pd.to_datetime(tg.game_date) < day], gg[pd.to_datetime(gg.game_date) < day]
     plus = lambda a, b: pd.concat([a, b[~b.game_id.isin(a.game_id)]], ignore_index=True) if len(b) else a  # noqa: E731
     all_tg, all_gg = plus(tg, xtg), plus(gg, xgg)
-    d = games[["game_id", "season", "home", "away"]].assign(game_date=day).merge(now.drop(columns=["game_date", "id"]), on=["home", "away"])
+    d = games[["game_id", "season", "home", "away"]].assign(game_date=day).merge(now, on=["home", "away"])
     ok = d.now_home.notna() & d.now_away.notna()
     d = d[ok].reset_index(drop=True)
     if d.empty:
@@ -176,7 +179,7 @@ def fetch_totals(key, get=None) -> pd.DataFrame:
                               book=b["key"], side=o["name"].lower(), line=float(o["point"]), american=o["price"])
                          for e in js for b in e["bookmakers"] if b["key"] in US_BOOKS for m in b["markets"] if m["key"] == "totals"
                          for o in m["outcomes"] if o.get("point") is not None],
-                        columns=["home", "away", "commence_utc", "book", "side", "line", "american"])
+                        columns=PRICE_COLS)
 
 
 def total_value(goals, line, side, dec) -> float:

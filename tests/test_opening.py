@@ -58,3 +58,14 @@ def test_blank_prediction_is_never_a_play():
     pr = pd.DataFrame(dict(game_id=[1], game_date=[date(2026, 12, 29)], home=["TOR"], away=["MTL"], p_home=[np.nan], p_home_alt_home_goalie=[np.nan], p_home_alt_away_goalie=[np.nan]))
     fb = pd.DataFrame(dict(game=["g"], commence_utc=["x"], home=["TOR"], away=["MTL"], fair_home=[.5], best_home_price=[300], best_home_book=["d"], best_away_price=[300], best_away_book=["d"]))
     assert P.plays(pr, fb, pd.DataFrame(dict(game_id=[1], team=["TOR"], confirmed=[True])), O.BAR).empty
+
+
+def test_current_prices_are_draftkings_with_its_total():
+    from nhl.card.odds import odds_table
+    t = odds_table([], "").reindex(range(4))
+    t[["home", "away", "commence_utc"]] = ["TOR", "MTL", "c"]
+    t["book"], t["side"], t["american"] = ["draftkings"] * 2 + ["fanduel"] * 2, ["home", "away"] * 2, [-120, 100, -200, 170]
+    tot = pd.DataFrame([("TOR", "MTL", "c", "draftkings", "over", 6.5, 100), ("TOR", "MTL", "c", "draftkings", "under", 6.5, -120)], columns=O.PRICE_COLS)
+    r = O.current_prices(t, tot).iloc[0]
+    assert (r.now_home, r.now_away, r.line, r.over) == (-120, 100, 6.5, 2.0) and r.under == pytest.approx(1.8333, abs=1e-3)
+    assert O.current_prices(odds_table([], ""), tot.iloc[:0]).empty

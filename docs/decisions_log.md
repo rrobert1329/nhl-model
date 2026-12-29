@@ -990,4 +990,6 @@ Numbering note (2026-12-22): this rule was D49 on its branch; renamed D51 when m
   (4) The goalie watch still covers moneylines: it adds the score model's change in chance to the formula's number. Totals are not watched.
   (5) The live test of idea 11 goes on unchanged and is still what decides whether the edge is verified. The formula is not refitted.
   (6) "Merge everything" also brought in PR 10 (D57, D58): two failed goalie tests, switches off, no effect on picks.
-  Found on the way: ESPN sent GitHub's machines empty answers when asked for 8 games at once, so `opener-log` saw no prices overnight. It now asks one at a time.
+  Found on the way: ESPN shows no odds to GitHub's machines on the West Coast (5 of 5 runs there blank, 4 of 4 in the centre and east fine; GitHub picks the machine). So tonight's
+  prices come from The Odds API (DraftKings, one more credit a card), past prices are saved on Drive whenever a machine can see them, and `opener-log` saves nothing from a blind
+  machine. The live test will miss some openers because of this. (The first fix, asking one game at a time, was a wrong diagnosis.)
