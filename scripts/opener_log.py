@@ -70,11 +70,26 @@ def save_books(now, fetch=fetch_odds) -> str:
     return f"{len(rows)} sportsbook prices saved, {left} odds credits left"
 
 
+def history(today) -> None:
+    """Adds finished games' prices and line-ups to the tables the card's formula reads (D61). Never stops the opener log."""
+    from nhl.card.opening import update_history
+    warns = []
+    try:
+        update_history(today.date(), pd.read_parquet(settings.WORK_DIR / "team_games.parquet"), warns)
+    except Exception as e:
+        warns.append(f"{type(e).__name__}: {e}")
+    print("Past prices for the card:", "; ".join(warns) or "complete")
+
+
 def main() -> None:
     now = pd.Timestamp.now("UTC")
     today = now.tz_convert("America/Chicago").normalize()
     ev = [e for n in range(4) for e in _events(f"{today + pd.Timedelta(days=n):%Y%m%d}")]
-    found = [prices(e["id"]) for e in ev]   # one at a time: asked for 8 at once, ESPN sent GitHub empty answers (2026-12-29)
+    found = [prices(e["id"]) for e in ev]
+    if ev and not any(found):   # ESPN hides odds from GitHub's West Coast machines (2026-12-29): that is not "no price yet"
+        print(f"{len(ev)} games, none with a price: ESPN shows this machine no odds, nothing saved.")
+        return
+    history(today)
     # games without a price are saved too: they show how long before we first saw one that there was none
     rows = pd.DataFrame([{**e, **(p or dict.fromkeys(PRICES, float("nan"))), "seen_at": now.isoformat()} for e, p in zip(ev, found)])
     path = settings.WORK_DIR / "opener_log.parquet"

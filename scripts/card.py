@@ -244,11 +244,11 @@ def card_md(day, games, starters, priced, fb, new, remaining, warns, yesterday_l
     return "\n".join(L + [""])
 
 
-def _formula(day, games, priced, tables, extra, models, warns) -> pd.DataFrame:
-    """The opening-line formula's numbers (D61): game_id, p_close, goals_close. Blank, with a warning, if ESPN's prices fail."""
+def _formula(day, games, priced, now, tables, extra, models, warns) -> pd.DataFrame:
+    """The opening-line formula's numbers (D61): game_id, p_close, goals_close. Blank, with a warning, if past prices are missing."""
     try:
         lines, mins = opening.update_history(day, _plus(tables[0], extra[0]), warns)
-        return opening.predict(games, opening.current_prices(day), lines, mins, tables, extra, models)
+        return opening.predict(games, now, lines, mins, tables, extra, models)
     except Exception as e:
         warns.append(f"The opening-line formula could not run ({type(e).__name__}: {e}): no plays.")
         return pd.DataFrame(dict(game_id=priced.game_id, p_close=float("nan"), goals_close=float("nan")))
@@ -362,22 +362,26 @@ def morning(day, now=None) -> int:
         _write(append_day(_read("goalie_log.parquet"), starters.assign(date=day), day, keep), "goalie_log.parquet")
         params, sim, sp = load_models()
         priced = price_slate(games, starters, (tg, gg), params, sim, sp, extra_games=extra_tg)
+        table, remaining = snapshot(warns)
+        prices = pd.DataFrame(columns=opening.PRICE_COLS)
+        if table is not None:
+            try:
+                prices = opening.fetch_totals(os.environ["ODDS_API_KEY"])
+            except Exception as e:
+                warns.append(f"Totals prices failed ({e}): no totals plays.")
         # D61: the formula's expected closing chance replaces the score model's; the latter is kept for the goalie watch
+        offered = opening.current_prices(odds_table([], "") if table is None else table, prices)
+        offered = offered[pd.to_datetime(offered.commence_utc, utc=True).dt.tz_convert(CT).dt.date == day].drop(columns="commence_utc")
         priced = priced.rename(columns={"p_home": "p_score"}).merge(
-            _formula(day, games, priced, (tg, gg), (extra_tg, extra_gg), (params, sim, sp), warns), on="game_id", how="left")
+            _formula(day, games, priced, offered, (tg, gg), (extra_tg, extra_gg), (params, sim, sp), warns), on="game_id", how="left")
         for c in ("p_home", "p_home_alt_home_goalie", "p_home_alt_away_goalie"):
             priced[c] = priced.p_close
-        table, remaining = snapshot(warns)
         ylines += _settle_totals(day, warns)
         if table is not None:
             if priced.goals_close.notna().any():
-                try:
-                    prices = opening.fetch_totals(os.environ["ODDS_API_KEY"])
-                    totals = opening.total_plays(priced, prices, now.isoformat(), now)
-                    totals = totals.iloc[:0] if hold else totals
-                    _write(append_day(_read("totals_log.parquet"), totals, day, keep), "totals_log.parquet")
-                except Exception as e:
-                    warns.append(f"Totals prices failed ({e}): no totals plays.")
+                totals = opening.total_plays(priced, prices, now.isoformat(), now)
+                totals = totals.iloc[:0] if hold else totals
+                _write(append_day(_read("totals_log.parquet"), totals, day, keep), "totals_log.parquet")
             fb = fair_and_best(table) if len(table) else pd.DataFrame(columns=["home", "away", "game", "commence_utc",
                                                                                  "fair_home"])
             # the feed also lists later days' games: keep tonight's only (Central day)
