@@ -13,7 +13,9 @@ from nhl import settings
 from nhl.card.odds import devig_power
 from nhl.engine.scoretable import adjusted_goals
 from nhl.engine.ratings import RatingParams, expected_goals
-from scripts.studies.edge_search import BARS, BUILD, early_goalies, inputs, inputs4, line, missing_load
+from scripts.studies.edge_search import (BARS, BUILD, IDEAS, early_goalies, fit_move, goalie_columns, goalie_tables, inputs, inputs4,
+                                         inputs5, inputs8, line, missing_load, predicted_close, real_opener)
+from scripts.studies import edge_search
 from scripts.studies.edge_shrink import ODDS, _get, load_games
 from scripts.studies.score_model import load_model
 
@@ -66,8 +68,9 @@ def clean(t) -> pd.DataFrame:
                        for w in ("open", "close")})
 
 
-def market_goals(d, closes, tg, half_life=30, penalty=1.0) -> np.ndarray:
-    """Log of the closing total each game should have, from games two or more days before; each team adds one strength."""
+def market_goals(d, closes, tg, half_life=30, penalty=1.0, goalies=None) -> np.ndarray:
+    """Log of the closing total each game should have, from games two or more days before; each team adds one strength,
+    and so does each goalie if goalies (edge_search.goalie_tables) is given (idea 10)."""
     m = closes.sort_values("game_date").reset_index(drop=True)
     teams = {t: i + 2 for i, t in enumerate(sorted(set(m.home) | set(m.away)))}
 
@@ -80,7 +83,11 @@ def market_goals(d, closes, tg, half_life=30, penalty=1.0) -> np.ndarray:
         return x
     days = lambda s: pd.to_datetime(s).to_numpy().astype("datetime64[D]").astype(int)  # noqa: E731
     mx, my, day, dx, dd = design(m), np.log(m.goals.to_numpy()), days(m.game_date), design(d), days(d.game_date)
-    out, pen = np.full(len(d), np.nan), np.diag([1e-6] * 2 + [penalty] * len(teams))
+    out, pen = np.full(len(d), np.nan), [1e-6] * 2 + [penalty] * len(teams)
+    if goalies is not None:
+        gm, gd = goalie_columns(m.merge(goalies[0], on="game_id", how="left", validate="one_to_one"), goalies[1], away=1)
+        mx, dx, pen = np.hstack([mx, gm]), np.hstack([dx, gd]), pen + [3 * penalty] * gm.shape[1]
+    pen = np.diag(pen)
     for t in np.unique(dd):
         past, now = day <= t - 2, dd == t
         w = 0.5 ** ((t - day[past]) / half_life)
@@ -117,8 +124,8 @@ def bets(d, b, bar) -> pd.DataFrame:
     return pd.concat(out)
 
 
-def load(d) -> pd.DataFrame:
-    """Adds every input of idea 9 to the search's games."""
+def load(d, goalies=False) -> pd.DataFrame:
+    """Adds every input of idea 9 to the search's games (goalies=True: idea 10's rating)."""
     path = settings.WORK_DIR / "open_close_totals.parquet"
     if not path.exists():
         fetch(d).to_parquet(path)
@@ -130,7 +137,8 @@ def load(d) -> pd.DataFrame:
     cols = ["game_id", "season", "game_date", "home", "away", "goals"]
     c = pd.concat([old[cols], d[~d.game_id.isin(old.game_id)].rename(columns={"close": "goals"})[cols]])
     c["home"], c["away"] = c.home.replace("ARI", "UTA"), c.away.replace("ARI", "UTA")
-    d["mkt_gap"] = np.nan_to_num(market_goals(d, c, tg) - np.log(d.open.to_numpy()))
+    c = c.drop_duplicates("game_id")
+    d["mkt_gap"] = np.nan_to_num(market_goals(d, c, tg, goalies=goalie_tables(d, c, games, gg) if goalies else None) - np.log(d.open.to_numpy()))
     e = early_goalies(games, gg)
     tg1, gg1 = (x.assign(game_date=pd.to_datetime(x.game_date) + pd.Timedelta(days=1)) for x in (tg, gg))
     x = expected_goals(e, tg1, gg1, RatingParams.load(), unlock_locked=True)
@@ -157,15 +165,30 @@ def load(d) -> pd.DataFrame:
 if __name__ == "__main__":
     a = argparse.ArgumentParser(description=__doc__)
     a.add_argument("--check", action="store_true")
+    a.add_argument("--idea", choices=("9", "10"), default="9")
     v = a.parse_args()
-    d = load(inputs4(inputs()))
+    ml = inputs4(inputs())
+    d = load(ml, goalies=v.idea == "10")
     b0, chk = d[d.season.isin(BUILD)], d[~d.season.isin(BUILD)]
     coef = fit(b0)
     print(f"{len(d)} games with totals; move sd {np.log(b0.close / b0.open).std() * 6:.2f} goals, predicted {(b0[X] @ coef[1:]).std() * 6:.2f}")
     print(dict(zip(["const", *X], coef.round(5))))
     built = {bar: pd.concat([bets(g, fit(b0[b0.season != y]), bar) for y, g in b0.groupby("season")]) for bar in BARS}
+    if v.idea == "10":
+        x, m = IDEAS["8"], inputs8(inputs5(ml))
+        m0, mc = m[m.season.isin(BUILD)], m[~m.season.isin(BUILD)]
+        win = {bar: pd.concat([edge_search.bets(g, predicted_close(g, x, fit_move(m0[m0.season != y], x)), bar, real_opener)
+                               for y, g in m0.groupby("season")]) for bar in BARS}
+        for bar in BARS:
+            print(f"  parts, bar {bar:.1%}: totals {line(built[bar], len(b0))}\n        moneyline {line(win[bar], len(m0))}")
+            built[bar] = pd.concat([built[bar], win[bar]])
     use = max([b for b in BARS if len(built[b]) / len(b0) * 1312 >= 100], default=BARS[0])
     for bar, o in built.items():
         print(f"build, bar {bar:.1%}{' (used)' if bar == use else ''}:", line(o, len(b0)))
     if v.check:
-        print("CHECK:", line(bets(chk, coef, use), len(chk), 98.75))
+        o = bets(chk, coef, use)
+        if v.idea == "10":
+            w = edge_search.bets(mc, predicted_close(mc, x, fit_move(m0, x)), use, real_opener)
+            print("  check parts: totals", line(o, len(chk)), "| moneyline", line(w, len(mc)))
+            o = pd.concat([o, w])
+        print("CHECK:", line(o, len(chk), 98.75))

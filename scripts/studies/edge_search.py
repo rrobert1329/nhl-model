@@ -188,6 +188,22 @@ def played_yesterday(m, tg):
     return (h & ~a).astype(float), (a & ~h).astype(float)
 
 
+def goalie_design(g, names, away=-1):
+    """One column per goalie: 1 where he starts at home, `away` where he starts as the visitor."""
+    x = np.zeros((len(g), len(names)))
+    for side, sign in (("home", 1), ("away", away)):
+        col = g[f"{side}_starter_id"].map(names)
+        ok = col.notna().to_numpy()
+        x[np.flatnonzero(ok), col[ok].astype(int)] += sign
+    return x
+
+
+def goalie_columns(past, likely, away=-1):
+    """goalie_design for the past games and for the games to price, on the same goalies."""
+    names = {v: i for i, v in enumerate(pd.unique(pd.concat([past.home_starter_id, past.away_starter_id]).dropna()))}
+    return goalie_design(past, names, away), goalie_design(likely, names, away)
+
+
 def market_rating(d, closes, tg, half_life=30, penalty=1.0, goalies=None) -> np.ndarray:
     """Closing log-odds each game should have, from closes of games two or more days before (idea 4). NaN with too little history.
     goalies = (starters of the past games, likely starters of d), each with home_starter_id and away_starter_id: adds a strength per
@@ -201,21 +217,14 @@ def market_rating(d, closes, tg, half_life=30, penalty=1.0, goalies=None) -> np.
         x[np.arange(len(g)), g.home.map(teams)] += 1
         x[np.arange(len(g)), g.away.map(teams)] -= 1
         return x
-    def goalie_design(g, names):
-        x = np.zeros((len(g), len(names)))
-        for side, sign in (("home", 1), ("away", -1)):
-            col = g[f"{side}_starter_id"].map(names)
-            ok = col.notna().to_numpy()
-            x[np.flatnonzero(ok), col[ok].astype(int)] += sign
-        return x
     mx, my, day = design(m), _logit(m.mkt_h.to_numpy()), m.game_date.to_numpy().astype("datetime64[D]").astype(int)
     dx, dd = design(d), pd.to_datetime(d.game_date).to_numpy().astype("datetime64[D]").astype(int)
     pen = [1e-6] * 3 + [penalty] * len(teams)
     if goalies is not None:
         past = m.merge(goalies[0], on="game_id", how="left", validate="one_to_one")
-        names = {v: i for i, v in enumerate(pd.unique(pd.concat([past.home_starter_id, past.away_starter_id]).dropna()))}
-        mx, dx = np.hstack([mx, goalie_design(past, names)]), np.hstack([dx, goalie_design(goalies[1], names)])
-        pen += [3 * penalty] * len(names)
+        gm, gd = goalie_columns(past, goalies[1])
+        mx, dx = np.hstack([mx, gm]), np.hstack([dx, gd])
+        pen += [3 * penalty] * gm.shape[1]
     pen = np.diag(pen)
     out = np.full(len(d), np.nan)
     for t in np.unique(dd):
@@ -320,17 +329,22 @@ def inputs7(d) -> pd.DataFrame:
     return d
 
 
+def goalie_tables(d, c, games, gg):
+    """(real starters of the past games c, likely starters of d) for the goalie-aware ratings."""
+    s = _starters(gg).drop_duplicates(["game_id", "team"]).set_index(["game_id", "team"]).goalie_id
+    real = pd.DataFrame({"game_id": c.game_id, **{f"{k}_starter_id": s.reindex(pd.MultiIndex.from_arrays([c.game_id, c[k]])).to_numpy()
+                                                  for k in ("home", "away")}})
+    e = early_goalies(games, gg)[["game_id", "home_starter_id", "away_starter_id"]]
+    return real, d[["game_id"]].merge(e, on="game_id", how="left")
+
+
 def inputs8(d) -> pd.DataFrame:
     """Idea 8: the market gap again, from a rating that also gives each goalie a strength."""
     path = settings.WORK_DIR / "edge_search_games8.parquet"
     if not path.exists():
         games, tg, gg = load_games()
-        s = _starters(gg).drop_duplicates(["game_id", "team"]).set_index(["game_id", "team"]).goalie_id
         c = past_closes(d)
-        real = pd.DataFrame({"game_id": c.game_id, **{f"{k}_starter_id": s.reindex(pd.MultiIndex.from_arrays([c.game_id, c[k]])).to_numpy()
-                                                      for k in ("home", "away")}})
-        likely = d[["game_id"]].merge(early_goalies(games, gg)[["game_id", "home_starter_id", "away_starter_id"]], on="game_id", how="left")
-        r = market_rating(d, c, tg, goalies=(real, likely))
+        r = market_rating(d, c, tg, goalies=goalie_tables(d, c, games, gg))
         pd.DataFrame(dict(game_id=d.game_id, mkt_gap_g=np.nan_to_num(r - _logit(d.open.to_numpy())))).to_parquet(path)
     return d.merge(pd.read_parquet(path), on="game_id")
 

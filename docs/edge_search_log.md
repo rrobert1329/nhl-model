@@ -154,3 +154,14 @@ for totals than for who wins, and idea 9's rating ignores them.
 **Rule.** Moneyline bets from idea 8 as it stands. Totals bets from idea 9 with its rating given one strength per goalie (idea 8's way: penalty 3, past
 real starters, tonight's likely ones). One list, one EV bar for both, the highest of the usual five that gives 100 bets a season together. Actual opening
 prices. If the build seasons reach +1% CLV it uses the fourth check (98.75% range). Both parts are shown apart as information.
+**Result, 2026-12-28: FAIL on the build seasons, by a little; check not used.** Bar 1%, 103 bets a season, CLV +0.91% (+0.25% to +1.57%), 59% beat the close,
+return -0.8%. The line is +1%, and it is not loosened. Goalie strengths did not help totals (54 a season at +1.11% at a 0.5% bar, idea 9 had
+64 at +1.28%).
+
+## Where this stands after round two
+At real opening prices the two markets together gain about 0.9% against the close on the build seasons: above zero, below the bar. At an assumed best price
+moneylines alone gave 2 to 2.5% (ideas 4 and 5, checked). The gap between the two is the bookmaker's margin, so the most useful unknown is what
+the best US opening price really is. Three checks used, fourth still unused.
+**What the logger should answer next** (written before any of its data): the average two-sided total of the best US opening prices, at the moment new openers
+appear. At or below 103.2%, ideas 4 and 5's assumed price was fair and they stay the main candidates. Near 104%, it was too kind. Read after 100 games
+with a snapshot. The forward rule of ideas 4 and 5 stays as written; the same bets at the best US price are shown beside it.

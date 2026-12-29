@@ -13,9 +13,9 @@ US_BOOKS = frozenset("draftkings fanduel betmgm williamhill_us betrivers espnbet
                      "ballybet".split())  # regulated US books only (D44 amendment)
 
 
-def fetch_odds(key: str, get=requests.get) -> tuple[list, int | None]:
-    """Download today's NHL moneylines. Returns (events, requests remaining). Errors never show the key."""
-    params = {"apiKey": key, "regions": "us,eu", "markets": "h2h", "oddsFormat": "american"}
+def fetch_odds(key: str, get=requests.get, regions="us,eu", markets="h2h") -> tuple[list, int | None]:
+    """Download today's NHL prices (moneylines unless `markets` says more; each region x market costs one credit). Returns (events, requests remaining). Errors never show the key."""
+    params = {"apiKey": key, "regions": regions, "markets": markets, "oddsFormat": "american"}
     try:
         r = get(URL, params=params, timeout=30)
         r.raise_for_status()
