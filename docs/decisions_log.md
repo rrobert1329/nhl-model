@@ -822,3 +822,33 @@ Numbering note (2026-12-22): this rule was D49 on its branch; renamed D51 when m
   (5) The EV bars, stakes, goalie rules and alerts are unchanged. Known at the time: on 481 games of 2026-27 the score model was
   slightly worse than the simulator (D54). Before going live, 131 card games of Dec 8-27 were priced both ways: the two differ by
   1.7 points on average and 4.7 at most, and the new chances sit closer to 50% (10.0 points away on average, was 11.6).
+- **D57. 2026-12-29, Ryne - Goalie rating fix (rule written and committed before any of its numbers was computed).** Ryne: "I'd
+  rather have real edges than shrinking", "start with steps 2 then 3"; step 3 is this fix. It changes the model's idea of
+  how good a goalie is; it does not shrink the claimed edges. Number D56 is the edge-shrink study (PR 9, on hold).
+  **Why.** Descriptive check of 2026-12-28 (project note nhl_early_season_regression): a goalie's rating at the end of a season
+  predicts only 0.4 to 0.5 of its size next season, but we carry it over the summer untouched; goalies in their first
+  season let in 4.9% more than expected, but we start them at average.
+  **Already seen, so not fully fresh:** those two numbers used seasons 2008-2024, check seasons included. No version of this
+  fix has been scored on any season.
+  **What changes, one piece with four settings, all in `nhl/engine/ratings.py`, off by default:**
+  (1) *summer pull* c: at a goalie's first game or start of a new season his running sums (saves above expected, expected goals
+  faced) are both multiplied by c, so last season counts less and he sits nearer his starting level. c in {1, .75, .5, .3, .15, 0}.
+  (2) *prior strength* K (today 90.8 expected goals): K in {60, 90.8, 140, 200, 300}. It must move with c and the memory.
+  (3) *new-goalie level* m: the level a goalie is pulled toward is m x K / (K + all the expected goals he has ever faced), so a
+  newcomer starts at m and a veteran is pulled toward average. A goalie with no history, or no known name, gets m.
+  m in {0, -.02, -.04, -.06, -.08}.
+  (4) *goalie memory* h: the half-life of a goalie's games, today shared with the teams (32.7 games). h in {32.7, 65, 130, 260}.
+  **Model.** The live score model (D54/D55), real starting goalies (D24). The four settings are the grid point with the lowest
+  score log loss on the tuning seasons 2015-2022 with score.json as it is. Then the four score.json numbers that sit after the
+  ratings (goal level, total lean, gap early, gap late) are refitted on the tuning seasons, for the fix and for today's model alike.
+  **Pass rule, judged once on the whole piece (D54's keep rule):** score log loss on tuning at least 0.0005 lower; on the check
+  seasons 2023-2024 not worse by more than 0.0005; three-way regulation log loss not worse by more than 0.0005 on either.
+  **Opener yardstick, 2023-24 to date, D44 fallback goalies as in D56.** Share of our gap to the opener that the line follows
+  (D56's w_move, today 0.16), and the correlation between the gap and the line move. The correlation is the one to read:
+  smaller gaps raise w_move by themselves without the model knowing more. It cannot turn a fail into a pass. It can stop a
+  pass: if the change in correlation has a 95% range (game days resampled, 2,000 draws, seed 57) entirely below 0, the
+  fix is not proposed. Win-chance log loss against the opener is reported too. 2025-26 and 2026-27 appear only here and as
+  reported score log loss; nothing is chosen on them.
+  **Report only:** each setting switched on alone; first-20-games and later; games with a goalie in his first season.
+  **The card.** A pass is proposed to Ryne in a pull request that switches the settings on, with a new name in the bet log's
+  `model` column. A fail leaves the settings off and the card as it is.
