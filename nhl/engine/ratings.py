@@ -12,6 +12,8 @@ How it works, in plain words:
 - Goalie quality: goals saved above expected per expected goal faced, faded the same way and shrunk toward 0 by
   `goalie_prior_xga` pseudo expected-goals. A starter of quality q cuts the opposing team's expected goals by
   (1 - q). An unknown or brand-new goalie counts as average (q = 0).
+  Three switches (D57, off by default) change this: goalie_carry fades a goalie's record over each summer, goalie_new
+  starts newcomers below average, goalie_half_life gives goalies a longer or shorter memory than teams.
 - New season: each team starts from carryover x last season's final rating + (1 - carryover) x league average,
   counted as `prior_games` pseudo-games (they fade like real games). A team with no history starts at league average.
 - League average: the same kind of faded average over every team-game in the league (fades about one half-life
@@ -66,6 +68,10 @@ class RatingParams:
     player_w: float = 0.0        # D51: weight of the player-based rate (games' home/away_patt, _pdef) in each index (0 = off)
     player_k: float = 0.0        # D51: the weight fades as w x k / (k + games played this season); 0 = no fade
 
+    goalie_carry: float = 1.0    # D57: share of a goalie's record kept over the summer (1 = all of it)
+    goalie_new: float = 0.0      # D57: quality of a goalie with no history; fades to average as he faces shots (0 = average)
+    goalie_half_life: float = 0.0  # D57: fade speed of a goalie's games (0 = the same as the teams')
+
     def __post_init__(self):
         object.__setattr__(self, "use", frozenset(self.use))
         if not self.use <= ADJUSTMENTS:
@@ -116,6 +122,47 @@ def _adjustment(games: pd.DataFrame, side: str, p: RatingParams) -> np.ndarray:
     return c
 
 
+def goalie_sums(games: pd.DataFrame, goalie_games: pd.DataFrame, params: RatingParams) -> dict:
+    """For each side's starter: his faded sums of saves above expected and expected goals faced, and the plain total he
+    has ever faced, all from dates before the game. {"home": games x 3 array, "away": ...}; zeros = no history."""
+    p = params
+    decay = 0.5 ** (1.0 / (p.goalie_half_life or p.half_life_games))
+    gg_id = [_norm_id(x) for x in goalie_games.goalie_id]
+    faced = goalie_games.xg_against.to_numpy(float)
+    saved = (goalie_games.xg_against - goalie_games.goals_against).to_numpy(float)
+    seasons, g_seasons = goalie_games.season.to_numpy(), games.season.to_numpy()
+    starters = {s: [_norm_id(x) for x in games[f"{s}_starter_id"]] for s in ("home", "away")}
+    out = {s: np.zeros((len(games), 3)) for s in starters}
+    state = {}                       # goalie id -> [season, saved sum, faced sum, faced in his career]
+
+    def record(gid, season):
+        st = state.setdefault(gid, [season, 0.0, 0.0, 0.0])
+        if season > st[0]:           # a summer has passed
+            st[0], st[1], st[2] = season, st[1] * p.goalie_carry, st[2] * p.goalie_carry
+        return st
+
+    by_date = lambda d: pd.Series(np.arange(len(d))).groupby(pd.to_datetime(d).values).indices if len(d) else {}
+    g_idx, k_idx = by_date(games.game_date), by_date(goalie_games.game_date)
+    for d in sorted(set(g_idx) | set(k_idx)):
+        for i in g_idx.get(d, ()):
+            for s in starters:
+                if starters[s][i] in state:
+                    out[s][i] = record(starters[s][i], g_seasons[i])[1:]
+        for k in k_idx.get(d, ()):
+            st = record(gg_id[k], seasons[k])
+            st[1:] = [st[1] * decay + saved[k], st[2] * decay + faced[k], st[3] + faced[k]]
+    return out
+
+
+def goalie_factor(sums: np.ndarray, params: RatingParams) -> np.ndarray:
+    """What each goalie does to the other team's expected goals: 1 - quality. Quality is pulled toward a starting level:
+    goalie_new for a newcomer, fading to average the more expected goals he has ever faced."""
+    saved, faced, career = sums.T
+    k = params.goalie_prior_xga
+    level = params.goalie_new * k / (k + career)
+    return 1.0 - (saved + k * level) / (faced + k)
+
+
 def expected_goals(games: pd.DataFrame, team_games: pd.DataFrame, goalie_games: pd.DataFrame,
                    params: RatingParams, unlock_locked: bool = False, roster: dict | None = None) -> pd.DataFrame:
     """Return `games` with `home_xg`, `away_xg` added: each side's expected goals per 60 minutes, built only from
@@ -137,13 +184,12 @@ def expected_goals(games: pd.DataFrame, team_games: pd.DataFrame, goalie_games: 
     if named and len(unmatched) > MAX_UNMATCHED_STARTERS * len(named):
         raise ValueError(f"{len(unmatched)} of {len(named)} starter ids never found in goalie_games "
                          f"(e.g. {unmatched[:3]}); the two tables' goalie ids do not match")
-    gg_date = pd.to_datetime(gg.game_date).values
-    gg_xga, gg_saved = gg.xg_against.to_numpy(float), (gg.xg_against - gg.goals_against).to_numpy(float)
+    sums = goalie_sums(games, gg, p)
+    factor = {s: goalie_factor(sums[s], p) for s in sums}
 
     decay = 0.5 ** (1.0 / p.half_life_games)   # one game older -> weight x decay
     league_decay = decay ** (1.0 / LEAGUE_TEAMS)
     teams = {}                       # team -> [season, attack sum, defense sum, weight sum]
-    goalies = {}                     # goalie id -> [saved-above-expected sum, expected-goals-faced sum]
     lg = np.zeros(4)                 # league: attack, defense, goals, weight sums
 
     def league():
@@ -189,27 +235,21 @@ def expected_goals(games: pd.DataFrame, team_games: pd.DataFrame, goalie_games: 
             a, d = a ** (1 - w) * pa ** w, d ** (1 - w) * pd_ ** w
         return a, d
 
-    def goalie_factor(gid):
-        if gid is None or gid not in goalies:
-            return 1.0
-        saved, faced = goalies[gid]
-        return 1.0 - saved / (faced + p.goalie_prior_xga)
-
     by_date = lambda d: pd.Series(np.arange(len(d))).groupby(d).indices if len(d) else {}
-    g_idx, t_idx, k_idx = by_date(g_date), by_date(tv.date.values), by_date(gg_date)
+    g_idx, t_idx = by_date(g_date), by_date(tv.date.values)
     home_xg, away_xg = np.full(len(games), np.nan), np.full(len(games), np.nan)
     league_goals = np.full(len(games), np.nan)
     t_season, t_team = tv.season.to_numpy(), tv.team.to_numpy()
     t_att, t_dfn, t_gf = tv.att.to_numpy(float), tv.dfn.to_numpy(float), tv.gf.to_numpy(float)
 
-    for d in sorted(set(g_idx) | set(t_idx) | set(k_idx)):
+    for d in sorted(set(g_idx) | set(t_idx)):
         # 1) predict today's games from everything before today
         for i in g_idx.get(d, ()):
             L_goals = league_goals[i] = league()[2]
             h_att, h_def = indices("home", i, g_home[i])
             a_att, a_def = indices("away", i, g_away[i])
-            home_xg[i] = L_goals * h_att * a_def * goalie_factor(starters["away"][i])
-            away_xg[i] = L_goals * a_att * h_def * goalie_factor(starters["home"][i])
+            home_xg[i] = L_goals * h_att * a_def * factor["away"][i]
+            away_xg[i] = L_goals * a_att * h_def * factor["home"][i]
         # 2) then learn from today's results
         for j in t_idx.get(d, ()):
             st = team_state(t_team[j], t_season[j])
@@ -221,10 +261,6 @@ def expected_goals(games: pd.DataFrame, team_games: pd.DataFrame, goalie_games: 
         if len(rows):
             # today's team-games are equally old, so they count equally; older ones fade by today's league games
             lg[:] = lg * league_decay ** len(rows) + [t_att[rows].sum(), t_dfn[rows].sum(), t_gf[rows].sum(), len(rows)]
-        for k in k_idx.get(d, ()):
-            s = goalies.setdefault(gg_id[k], [0.0, 0.0])
-            s[0] = s[0] * decay + gg_saved[k]
-            s[1] = s[1] * decay + gg_xga[k]
 
     c_home, c_away = _adjustment(games, "home", p), _adjustment(games, "away", p)
     out = games.copy()

@@ -160,6 +160,24 @@ def test_goalie_without_history_is_average():
     assert hot_goalie[1] == pytest.approx(base[1])
 
 
+def test_goalie_switches_summer_new_level_and_memory():
+    from nhl.engine.ratings import goalie_factor, goalie_sums
+    d1, d2, d3 = date(2021, 10, 5), date(2021, 10, 7), date(2022, 10, 5)
+    rows = [dict(d=d1, home="BOS", away="MTL", hg=1, ag=3, hxg=3, axg=3, as_=8, hs=1),
+            dict(d=d2, home="BOS", away="MTL", hg=3, ag=3, hxg=3, axg=3, as_=8, hs=1),
+            dict(d=d3, home="BOS", away="MTL", hg=3, ag=3, hxg=3, axg=3, as_=8, hs=99, season=2022)]
+    games, _, gg = build(rows)
+    p = replace(NO_ADJ, goalie_carry=0.5, goalie_new=-0.06, goalie_half_life=1.0)
+    s = goalie_sums(games, gg[gg.game_id < 1002], p)
+    # goalie 8: saved 2 then 0, faced 3 then 3; half-life one game; then one summer keeps half
+    assert s["away"][1] == pytest.approx([2, 3, 3])                      # before his second game, same season
+    assert s["away"][2] == pytest.approx([1 * 0.5, 4.5 * 0.5, 6])        # career total does not fade
+    level = -0.06 * 60 / 66
+    assert goalie_factor(s["away"], p)[2] == pytest.approx(1 - (0.5 + 60 * level) / (2.25 + 60))
+    assert goalie_factor(s["home"], p)[2] == pytest.approx(1.06)         # never seen: the newcomer level
+    assert goalie_factor(goalie_sums(games, gg, NO_ADJ)["home"], NO_ADJ)[2] == 1.0
+
+
 def test_defense_ignores_past_goalie_luck():
     # A and B allow the same shot quality (3 expected goals a game); A's goalie stops far more.
     # Same attack too. Tonight their starters are unknown, so their defenses must look identical.
