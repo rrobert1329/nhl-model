@@ -874,3 +874,17 @@ Numbering note (2026-12-22): this rule was D49 on its branch; renamed D51 when m
 - **D56 decision, 2026-12-28, Ryne - Do not shrink yet.** "I'd rather have real edges than shrinking. Do not shrink yet." The
   card stays as D55 left it (model's own chance, 3%/5% bars). The shrink code waits, unmerged, in PR 9. The 0.164 stays useful as
   a yardstick: a model change that finds real edges should raise the share of our gap to the opener that the line follows.
+- **D57. 2026-12-28, Ryne - Autopilot search for a real edge: the rules (committed before any idea was tested).** Ryne: "work in a
+  loop: perform deep research on a hypothesis, test the hypothesis, evaluate results, then form a new hypothesis." Study only: the
+  card, paid data and the "lines are never model inputs" rule change only with Ryne's yes.
+  **Real edge** = on games the idea was not built on, average closing-line value (price taken x fair chance at the close - 1) of
+  at least +1%, with its range above 0, at about 100 or more bets a season, and then the same again on games not yet played.
+  **Games.** Build on 2023-24 and 2024-25. Check each idea once on 2025-26 plus 2026-27 to Dec 27. Not a perfectly clean check:
+  D54 and D56 scored the present model on those games. So the final word is always games played after the idea is written down.
+  **Luck.** Every idea gets a number and a line in `docs/edge_search_log.md`, failures too, with its rule committed before its
+  result. The check's range is 95% for the first idea checked, and 1 - 5%/k for the k-th, whole game days resampled. No bar is loosened.
+  **Yardsticks for a model change** (opener to close, D56 study): the slope of the line move on our gap (now 0.16) and the
+  spread of the move it predicts (slope x spread of the gap, now about 0.7 points). Best US prices cost about 1.6 points a side,
+  so a small rise is progress, not an edge. History's prices are one book's; they are rebuilt at a 103.2% total to stand for the
+  best price, which is an approximation and is said so each time.
+  **Stop** when an idea passes, or when no remaining idea has a stated reason to reach the bar; then say so plainly.

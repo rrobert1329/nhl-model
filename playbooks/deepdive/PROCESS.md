@@ -115,15 +115,14 @@ The next morning's `card` run settles yesterday's plays and works out closing-li
 **The rules in plain words (D44):**
 - Goalies: the starting-goalie page on DailyFaceoff. If a team is missing, we use the goalie with the most starts in the team's last 10 games (or the other goalie if he started yesterday). Morning goalies are "unconfirmed"; the card says so.
 - The fair price is Pinnacle's price with the bookmaker's margin removed (median of all books if Pinnacle is missing). The bet price is the best one across regulated US books Ryne can legally use in Louisiana (DraftKings, FanDuel, BetMGM, Caesars, BetRivers, ESPN Bet, Fanatics, Hard Rock Bet, Bally Bet); offshore books never set the best price (D44 amendment).
-- The bet log's `model` column says how each pick was made: "score model, shrunk" since D56, "score model" for the first cards after D55, "simulator" before. Their records are kept apart.
-- The model never sees the market. At the betting step only (D56), the **betting chance** is the fair price moved 16.4% of the way to the model's chance, because that is the part of our gap to the opening price that proved real over 4,510 games. The model's own chance is still shown and logged (`p_model`); the betting chance is `p_bet`.
-- A play needs an expected value (EV) above 0%. EV = betting chance x decimal price - 1.
-- If the model is more than 5 points from the fair price, the card lists the game under "Check these": look for a wrong goalie, an injury or an old price. It can still be a play.
-- Every game that clears the bar is a play (no daily limit, D44 amendment 3), listed highest EV first. If a goalie is unconfirmed, the play must also clear the bar with that team's other goalie in net.
+- The bet log's `model` column says which model made each pick: "score model" since D55, "simulator" before. Their records are kept apart.
+- The model's win chance is never mixed with the market. Odds are only for comparing.
+- A play needs expected value (EV) of at least 3% for favourites and lines from -110 to +110, and at least 5% for underdogs of +111 or longer. EV = model chance x decimal price - 1.
+- Every game that clears its bar is a play (no daily limit, D44 amendment 3), listed highest EV first. If a goalie is unconfirmed, the play must also clear its bar with that team's other goalie in net.
 - While paper logging, every play is a flat 1-unit bet. Quarter Kelly is still logged in the bet log, only to compare later; real-money staking is a new decision when the go-live test is passed.
 - A hand re-run of the card never prices or re-logs a game that has started: its logged goalies and plays stay as they were.
 
-**How to read the card** (`cards/card_<date>.md` on Drive): the top lines list warnings. Then each game shows both goalies (confirmed or not), the model's chance, the fair price, the betting chance, the best price and the EV. "PLAY" rows are the bets. No PLAY rows is a normal result.
+**How to read the card** (`cards/card_<date>.md` on Drive): the top lines list warnings. Then each game shows both goalies (confirmed or not), the model's chance, the fair price, the best price and the EV. "PLAY" rows are the bets. No PLAY rows is a normal result.
 
 **Paper only.** Plays are logged, not bet with money. Go-live test (written before any card existed): at least 250 paper plays over at least two months, average CLV against Pinnacle's no-vig close above +1% with p < 0.05, at least 55% of plays beating the close, and positive for both favourites and underdogs. Only plays made by the live model count, so a new model starts from zero (D55). Ryne decides to go live. If CLV is zero or below after 300 plays, the model is reworked.
 
