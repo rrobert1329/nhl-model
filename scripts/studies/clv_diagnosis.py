@@ -12,14 +12,15 @@ import pandas as pd
 from nhl import settings
 from nhl.settings import season_of
 from nhl.card.odds import fair_and_best
-from nhl.card.slate import SEED, _p_home, today_rows
+from nhl.card.slate import today_rows
 from nhl.engine.calibrate import _logit, shrink, shrink_probs
-from nhl.engine.ratings import RatingParams, _norm_id
+from nhl.engine.ratings import RatingParams, _norm_id, expected_goals
+from nhl.engine.simulate import remove_en, simulate
 from scripts.studies import results_dir
 from scripts.studies.history_run import load_sim
 
 CT = ZoneInfo("America/Chicago")
-N_SIMS, BOOT, RNG = 10_000, 2_000, 49   # fixed in D49
+N_SIMS, SEED, BOOT, RNG = 10_000, 20261208, 2_000, 49   # fixed in D49
 
 
 def slate_from_team_games(tg, day):
@@ -47,7 +48,8 @@ def rebuild_prices(tg, gg, glog, params, sim, lag_days=0) -> pd.DataFrame:
         known = {_norm_id(x) for x in g0.goalie_id[~g0.game_id.isin(t0.game_id[t0.playoff.astype(bool)])].dropna()}
         for s in ("home", "away"):
             rows[f"{s}_starter_id"] = rows[f"{s}_starter_id"].where(rows[f"{s}_starter_id"].map(_norm_id).isin(known), pd.NA)
-        p = _p_home(rows, t0, g0, params, raw_sim, N_SIMS, SEED)
+        xg = expected_goals(rows, t0, g0, params, unlock_locked=True)  # the simulator, which priced the card until D55
+        p = simulate(remove_en(xg.home_xg, sim), remove_en(xg.away_xg, sim), raw_sim, N_SIMS, SEED).p_home_win
         out.append(rows[["game_id", "game_date", "home", "away"]].assign(p_sim=p))
     df = pd.concat(out, ignore_index=True)
     sh = sim["shrink"]

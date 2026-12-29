@@ -9,10 +9,11 @@ import pandas as pd
 from nhl.card.odds import fair_and_best
 
 KELLY_FRACTION, KELLY_CAP = 0.25, 0.01  # logged for comparison only; not used while paper (D44 amendment 3)
+MODEL, OLD_MODEL = "score model", "simulator"  # which model made a pick (D55); change MODEL whenever pricing changes
 LOG_COLS = ["date", "game_id", "game", "commence_utc", "home", "away", "side", "team", "american", "book", "decimal",
             "p_model", "p_fair", "ev", "bar", "stake_flat", "stake_kelly", "result", "units", "units_kelly",
             "p_fair_close", "clv", "taken_at", "close_source", "clv_note", "recheck_note", "goalie_close",
-            "goalie_close_confirmed", "opp_goalie_close", "goalie_checked_at", "alert_sent"]
+            "goalie_close_confirmed", "opp_goalie_close", "goalie_checked_at", "alert_sent", "model"]
 
 
 def american_to_decimal(a: float) -> float:
@@ -49,7 +50,7 @@ def plays(priced: pd.DataFrame, fair_best: pd.DataFrame, confirmed: pd.DataFrame
                              team=getattr(r, side), american=price, book=getattr(r, f"best_{side}_book"),
                              decimal=dec, p_model=p, p_fair=to_side(r.fair_home), ev=evs[0], bar=bar, stake_flat=1.0,
                              stake_kelly=min(KELLY_FRACTION * evs[0] / (dec - 1), KELLY_CAP), result="open",
-                             taken_at=getattr(r, "taken_at", None)))
+                             taken_at=getattr(r, "taken_at", None), model=MODEL))
     out = pd.DataFrame(rows, columns=LOG_COLS)
     return out.sort_values("ev", ascending=False, kind="stable").reset_index(drop=True)
 

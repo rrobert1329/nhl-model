@@ -807,6 +807,21 @@ Numbering note (2026-12-22): this rule was D49 on its branch; renamed D51 when m
   closing line 3.7822. The rule is not loosened: the model is not proposed for the card, the card is unchanged, and
   nothing is refitted on 2025-26. Also seen before the holdout was scored: the score-accuracy check had scored today's
   model and two similar fixes on 2025-26 before Ryne named it the holdout. Report: `docs/score_model_report.md`.
+- **D55. 2026-12-29, Ryne - The score model goes live on the daily card (paper bets), overriding D54's fail.** Ryne, on
+  the one failed test (too few games tied after 60 minutes): "Ok well leave it alone." And: "I don't see the point in
+  running along side. I'm paper trading anyway so we can take this one live. We've established we're trying to beat the
+  opener not the close." D54's verdict stays a FAIL; this is a choice made knowing it, not a new grade.
+  (1) The home-win chance on the card now comes from the score table (`nhl/params/score.json` as fitted, nothing refitted):
+  ahead after 60 minutes + tied x today's simple overtime rule. The same calculation prices the backup-goalie check and
+  the goalie watch. D43's shrink is no longer applied; the score model has its own pull toward average.
+  (2) Moneyline plays only. Totals and the puck line are not bet or shown (empty-net goals are still too rare).
+  (3) The bet log's `model` column says who made each pick: "score model" from now on, "simulator" for every earlier row. The
+  card shows a separate record for each.
+  (4) Claude's call, Ryne can change it: the go-live test (D44) and the 300-play rework rule count only the live model's own
+  plays, so they start again at zero.
+  (5) The EV bars, stakes, goalie rules and alerts are unchanged. Known at the time: on 481 games of 2026-27 the score model was
+  slightly worse than the simulator (D54). Before going live, 131 card games of Dec 8-27 were priced both ways: the two differ by
+  1.7 points on average and 4.7 at most, and the new chances sit closer to 50% (10.0 points away on average, was 11.6).
 - **D56. 2026-12-28, Ryne - Shrink our edges against the opening price, and limit gaps that are too big (rule written and
   committed before any of its numbers was computed).** Ryne: "We've established we're trying to beat the opener not the
   close. Start with step 2" (shrink the edges before betting). He is paper trading.

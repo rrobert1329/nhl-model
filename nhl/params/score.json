@@ -1,5 +1,5 @@
 {
- "_notes": "Score-first model (D54), fitted by the score_model study on 2015-2022, checked on 2023-2024. late = settings that replace the same names in sim.json. Not used by the daily card.",
+ "_notes": "Score-first model (D54), fitted by the score_model study on 2015-2022, checked on 2023-2024. late = settings that replace the same names in sim.json. Prices the daily card since D55 (moneyline only).",
  "late": {
   "score_effect_bands": [
    {

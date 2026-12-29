@@ -61,7 +61,12 @@ Goalie and odds inputs: not built yet (phases 4-5). The engine (phase 2) is buil
 3. The ratings give each side's **expected goals per 60 minutes** for a game.
 4. The ratings count empty-net goals, and the simulator adds its own. So `remove_en` first takes the average
    empty-net amount (`en_offset` in `nhl/params/sim.json`) off each side's expected goals.
-5. `nhl/engine/simulate.py` plays the game **minute by minute** thousands of times (pulled goalies, score effects,
+5. **The card's win chance (since D55)** comes from `nhl/engine/scoretable.py`, not the simulator. It takes the same expected
+   goals, pulls the total and the gap between the teams toward the league's usual values, and works out one table with
+   the chance of every score after 60 minutes. Win chance = chance ahead after 60 + chance tied x chance to win in overtime
+   or the shootout. Settings: `nhl/params/score.json`. It failed one of its four tests (too few ties, D54); Ryne
+   took it live on paper knowing that. Moneyline only: no totals or puck line plays.
+   `nhl/engine/simulate.py` (the card's model until then, still used by the older studies below) plays the game **minute by minute** thousands of times (pulled goalies, score effects,
    overtime, shootout). Its late-game numbers are in `nhl/params/sim.json`.
 6. Outputs per game: the chance of every final score (0 to 10+ goals each), home win, overtime, puck line and an
    empty-net goal.
@@ -110,6 +115,7 @@ The next morning's `card` run settles yesterday's plays and works out closing-li
 **The rules in plain words (D44):**
 - Goalies: the starting-goalie page on DailyFaceoff. If a team is missing, we use the goalie with the most starts in the team's last 10 games (or the other goalie if he started yesterday). Morning goalies are "unconfirmed"; the card says so.
 - The fair price is Pinnacle's price with the bookmaker's margin removed (median of all books if Pinnacle is missing). The bet price is the best one across regulated US books Ryne can legally use in Louisiana (DraftKings, FanDuel, BetMGM, Caesars, BetRivers, ESPN Bet, Fanatics, Hard Rock Bet, Bally Bet); offshore books never set the best price (D44 amendment).
+- The bet log's `model` column says which model made each pick: "score model" since D55, "simulator" before. Their records are kept apart.
 - The model's win chance is never mixed with the market. Odds are only for comparing.
 - A play needs expected value (EV) of at least 3% for favourites and lines from -110 to +110, and at least 5% for underdogs of +111 or longer. EV = model chance x decimal price - 1.
 - Every game that clears its bar is a play (no daily limit, D44 amendment 3), listed highest EV first. If a goalie is unconfirmed, the play must also clear its bar with that team's other goalie in net.
@@ -118,7 +124,7 @@ The next morning's `card` run settles yesterday's plays and works out closing-li
 
 **How to read the card** (`cards/card_<date>.md` on Drive): the top lines list warnings. Then each game shows both goalies (confirmed or not), the model's chance, the fair price, the best price and the EV. "PLAY" rows are the bets. No PLAY rows is a normal result.
 
-**Paper only.** Plays are logged, not bet with money. Go-live test (written before any card existed): at least 250 paper plays over at least two months, average CLV against Pinnacle's no-vig close above +1% with p < 0.05, at least 55% of plays beating the close, and positive for both favourites and underdogs. Ryne decides to go live. If CLV is zero or below after 300 plays, the model is reworked.
+**Paper only.** Plays are logged, not bet with money. Go-live test (written before any card existed): at least 250 paper plays over at least two months, average CLV against Pinnacle's no-vig close above +1% with p < 0.05, at least 55% of plays beating the close, and positive for both favourites and underdogs. Only plays made by the live model count, so a new model starts from zero (D55). Ryne decides to go live. If CLV is zero or below after 300 plays, the model is reworked.
 
 **Buybacks when a goalie changes.** Check the goalies again after morning skate. If a starter changed, run the `card` workflow by hand (Actions > card > Run workflow) and type the same date. It re-prices with the new goalie. The bet log never double-counts a play, so re-running is safe.
 
