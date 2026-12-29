@@ -72,6 +72,10 @@ def save_books(now, fetch=fetch_odds) -> str:
 
 
 def main() -> None:
+    import requests
+    for u in ("", "?lang=en&region=us", "/100"):
+        r = requests.get(ODDS.format(401893020) + u, timeout=30); print("DEBUG", u, r.status_code, len(r.text), r.headers.get("x-cache"), r.headers.get("via"), r.text[:200])
+    print("DEBUG geo", requests.get("https://sports.core.api.espn.com/v2/sports/hockey/leagues/nhl/events/401892900/competitions/401892900/odds", timeout=30).text[:200]); return
     now = pd.Timestamp.now("UTC")
     today = now.tz_convert("America/Chicago").normalize()
     ev = [e for n in range(4) for e in _events(f"{today + pd.Timedelta(days=n):%Y%m%d}")]
