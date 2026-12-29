@@ -807,3 +807,40 @@ Numbering note (2026-12-22): this rule was D49 on its branch; renamed D51 when m
   closing line 3.7822. The rule is not loosened: the model is not proposed for the card, the card is unchanged, and
   nothing is refitted on 2025-26. Also seen before the holdout was scored: the score-accuracy check had scored today's
   model and two similar fixes on 2025-26 before Ryne named it the holdout. Report: `docs/score_model_report.md`.
+- **D56. 2026-12-28, Ryne - Shrink our edges against the opening price, and limit gaps that are too big (rule written and
+  committed before any of its numbers was computed).** Ryne: "We've established we're trying to beat the opener not the
+  close. Start with step 2" (shrink the edges before betting). He is paper trading.
+  **Already seen, so not fully fresh:** on 7,196 games of 2019-2024 today's model kept about 0 to 19% of its gap to the
+  *close* (project note nhl_edge_size_benchmark); D49's slope against our morning price; D54's log losses for the score
+  model. Not looked at before writing: any gap, slope or bet result against an *opening* price, for any model. Looked at:
+  coverage and size of the price moves only (no model number): the opener to the close moves about 3 points (sd), and
+  on Dec 8-28 about half of that had already happened by our 5 a.m. snapshot.
+  **Data.** ESPN's archive has opening and closing moneylines from 2023-24 on (none before): about 4,500 regular-season
+  games to 2026-12-27 with both from one book (ESPN BET, then DraftKings). No-vig by the power method. The hour of the opener is not
+  recorded; tomorrow's games have a price the evening before. Our own odds log (first snapshot, and the 5 a.m. one the card
+  bets at) covers about 140 games from Dec 8.
+  **Model.** The D54 score table's moneyline with the committed settings, nothing refitted. The main version uses the
+  goalies the D44 fallback rule would have projected, because the real starter was not known when the opener came out;
+  the real-starter version is reported beside it, as the most a perfect goalie guess could give.
+  **Fit.** gap g = logit(model) - logit(open). Two slopes, each with an intercept, all seasons together:
+  *w_move* = slope of logit(close) - logit(open) on g; *w_result* = coefficient on g in a logistic regression of the
+  winner with logit(open) as a fixed offset. 95% ranges by bootstrap over game days (2,000 draws, seed 56).
+  Using 2025-26 here does not refit the score model on it; it is the one full season that model was never fitted or
+  chosen on. Every season is also reported alone.
+  **Choice of w** (the share of a gap we believe): (1) if w_move's range is not entirely above 0, w = 0: no evidence that
+  we beat the opener. (2) Otherwise w = w_move, or w_result if that is smaller and w_move is outside w_result's range.
+  (3) "Stable" needs w_move above 0 in every full season (2023, 2024, 2025); if not, Ryne is told before anything goes on
+  the card.
+  **On the card.** Believed chance = logit(market) + w x (logit(model) - logit(market)), turned back into a chance. EV, the
+  ranking of plays and the Kelly stake all use the believed chance; the model's own chance is still shown and logged. The
+  market is used only here, never inside the model, so the ratings and scores stay market-free (a change to D44's "never
+  blended with the market", limited to the betting step).
+  **Limits, on the raw gap in points of win chance:** over 5 = the card asks for an input check (goalies, injuries, stale
+  price); over 8 = no bet. The 8-point limit is dropped only if the data says big gaps are as good: w_move fitted on gaps over
+  8 alone is at least the w_move of the gaps up to 8, with a range above 0.
+  **Trade-off for Ryne, shown before it goes on the card.** Bets at the opening price, w fitted on the other seasons, at
+  most 3 a day, limits on: plays per season, average closing-line value against the no-vig close, share beating the close,
+  and return, for EV bars of 0%, 1%, 2% and today's (3%, or 5% for +111 and longer). The bar stays at today's
+  unless Ryne picks another from that table. Also shown: the same at today's w = 1.
+  **Reported, decides nothing:** the slopes against our own first and 5 a.m. snapshots; the version whose ratings miss the
+  last day's games (what a bet placed the day before would know).
