@@ -7,7 +7,7 @@ How it works:
 - `adjusted_goals` moves the ratings' expected goals first: total goals and the gap between the teams are each pulled
   toward the league's usual value. `price_tables` then averages over what the team ratings could really be.
 - Overtime is a separate piece. `overtime_home_chance` is today's rule and only stands in until its own model exists.
-Not used by the daily card. Settings: nhl/params/score.json.
+Prices the daily card since D55 (moneyline only). Settings: nhl/params/score.json.
 """
 import json
 from pathlib import Path

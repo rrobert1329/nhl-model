@@ -7,6 +7,7 @@ import pytest
 from nhl.card import cashouts as K
 from nhl.card import plays as P
 from nhl.card import slate as S
+from nhl.engine.scoretable import OFF as SP  # score-model settings with every adjustment off
 from tests.test_ratings import NO_ADJ, build
 
 TODAY = date(2026, 12, 8)
@@ -86,7 +87,7 @@ def test_last_nights_games_filled_from_the_feed_give_the_right_rest():
     rows = S.today_rows(slate_df(), starters_df(), pd.concat([stale, extra_tg]))
     assert rows.home_b2b.all() and rows.away_b2b.all()
     assert not S.today_rows(slate_df(), starters_df(), stale).home_b2b.any()   # without the fill: priced as rested
-    assert len(S.price_slate(slate_df(), starters_df(), (stale, gg), NO_ADJ, SIM, n_sims=2000, extra_games=extra_tg)) == 2
+    assert len(S.price_slate(slate_df(), starters_df(), (stale, gg), NO_ADJ, SIM, SP, extra_games=extra_tg)) == 2
     # games already in the tables are not filled twice
     assert C.fill_last_night(_yesterday_scores(tg), tg, gg, lambda gid: None)[0].empty
 
@@ -108,33 +109,50 @@ def test_fill_last_night_adds_starters_for_the_goalie_fallback_and_notes_a_missi
 
 def test_today_games_never_update_ratings():
     tg, gg = history()
-    a = S.price_slate(slate_df(), starters_df(), (tg, gg), NO_ADJ, SIM, n_sims=2000)
+    a = S.price_slate(slate_df(), starters_df(), (tg, gg), NO_ADJ, SIM, SP)
     # a result for today's game sneaking into the tables must change nothing
     extra = tg[tg.game_date == tg.game_date.max()].assign(game_date=TODAY, game_id=9001, goals_for=12,
                                                            sva_xg_for=12.0)
-    b = S.price_slate(slate_df(), starters_df(), (pd.concat([tg, extra]), gg), NO_ADJ, SIM, n_sims=2000)
+    b = S.price_slate(slate_df(), starters_df(), (pd.concat([tg, extra]), gg), NO_ADJ, SIM, SP)
     pd.testing.assert_frame_equal(a, b)
     assert a.p_home.between(0, 1).all() and a.p_home.iloc[0] > 0.5  # TOR has beaten MTL 4-2 every game
 
 
 def test_price_slate_columns_and_alternates():
     tg, gg = history()
-    out = S.price_slate(slate_df(), starters_df(), (tg, gg), NO_ADJ, SIM, n_sims=2000)
+    out = S.price_slate(slate_df(), starters_df(), (tg, gg), NO_ADJ, SIM, SP)
     assert list(out.columns[:4]) == ["game_id", "p_home", "p_home_alt_home_goalie", "p_home_alt_away_goalie"]
     assert out.home_alt_goalie.tolist() == [2, 4]
 
 
-def test_shrink_applied_once_with_s_early():
+def test_price_slate_is_the_score_model():
+    # D55: the win chance is ahead after 60 + tied x overtime rule, from the score table, with no shrink on top
+    from nhl.engine import scoretable as st
+    from nhl.engine.ratings import expected_goals
     tg, gg = history()
-    base = S.price_slate(slate_df(), starters_df(), (tg, gg), NO_ADJ, SIM, n_sims=2000)
-    sim = {**SIM, "shrink": {"s_early": 0.5, "s_late": 1.0, "home_rate": 0.5}}
-    sh = S.price_slate(slate_df(), starters_df(), (tg, gg), NO_ADJ, sim, n_sims=2000)
-    assert np.allclose(sh.p_home, base.p_home)  # December: s_late = 1, no change
-    oct_slate = slate_df().assign(game_date=date(2026, 11, 30))
-    sh2 = S.price_slate(oct_slate, starters_df(), (tg, gg), NO_ADJ, sim, n_sims=2000)
-    from nhl.engine.calibrate import shrink
-    b2 = S.price_slate(oct_slate, starters_df(), (tg, gg), NO_ADJ, SIM, n_sims=2000)
-    assert np.allclose(sh2.p_home, shrink(b2.p_home, 0.5, 0.5))
+    sp = {**SP, "gap_late": 0.5, "tie": 1.1}
+    out = S.price_slate(slate_df(), starters_df(), (tg, gg), NO_ADJ, SIM, sp)
+    x = expected_goals(S.today_rows(slate_df(), starters_df(), tg), tg, gg, NO_ADJ, unlock_locked=True)
+    h, a = st.adjusted_goals(x.home_xg, x.away_xg, x.league_goals, [False] * 2, [TODAY] * 2, SIM, sp, NO_ADJ.home_ice)
+    want = st.home_win(st.price_tables(h, a, np.zeros(2), SIM, sp), st.overtime_home_chance(h, a, SIM))
+    assert np.allclose(out.p_home, want)
+    shrunk = {**SIM, "shrink": {"s_early": 0.5, "s_late": 0.5, "home_rate": 0.5}}
+    assert np.allclose(S.price_slate(slate_df(), starters_df(), (tg, gg), NO_ADJ, shrunk, sp).p_home, want)
+    # the setting acts on the card's price: a smaller gap brings the chance nearer the average
+    base = S.price_slate(slate_df(), starters_df(), (tg, gg), NO_ADJ, SIM, SP)
+    assert 0.5 < out.p_home[0] < base.p_home[0]
+
+
+def test_rating_uncertainty_is_refused_until_wired():
+    tg, gg = history()
+    with pytest.raises(ValueError, match="sigma0"):
+        S.price_slate(slate_df(), starters_df(), (tg, gg), NO_ADJ, SIM, {**SP, "sigma0": 0.1})
+
+
+def test_live_models_are_the_committed_score_model():
+    from nhl.engine import scoretable as st
+    params, sim, sp = C.load_models()
+    assert sp == st.load_params() and sim["pull_share_after"] == sp["late"]["pull_share_after"]
 
 
 def test_other_goalie_is_second_most_used():
@@ -274,6 +292,25 @@ def test_clv_summary_ignores_blank_clv():
     assert "+1.0%" in line and "beat the close 50%" in line and "2 of 3" in line
 
 
+def test_every_play_names_its_model_and_old_rows_are_the_simulator(data):
+    new = P.plays(priced(0.60), fair(-110, -110), CONF)
+    assert new.model.tolist() == [P.MODEL] and P.MODEL != P.OLD_MODEL
+    old = new.drop(columns="model").assign(game_id=7, date=TODAY - timedelta(days=1))
+    C._write_log(P.append_day(old, new, TODAY))
+    assert pd.read_parquet(data / "work" / "bet_log.parquet").model.tolist() == [P.OLD_MODEL, P.MODEL]
+    C._write_log(old)                                                     # a log with no new plays yet
+    assert pd.read_parquet(data / "work" / "bet_log.parquet").model.tolist() == [P.OLD_MODEL]
+
+
+def test_record_is_kept_per_model(data):
+    row = P.plays(priced(0.60), fair(-110, -110), CONF).assign(date=TODAY - timedelta(days=3), clv=0.01)
+    log = pd.concat([row.assign(model=None, result="loss", units=-1.0), row.assign(result="win", units=0.91)])
+    C._write_log(log)
+    lines, _ = C._yesterday(TODAY, pd.read_parquet(data / "work" / "goalie_games.parquet"), [])
+    rec = [x for x in lines if "All settled plays" in x]
+    assert len(rec) == 2 and P.OLD_MODEL in rec[0] and "-1.00" in rec[0] and P.MODEL in rec[1] and "+0.91" in rec[1]
+
+
 def test_fair_and_best_keeps_snapshot_time_and_source():
     from nhl.card.odds import odds_table, fair_and_best
     ev = {"id": "g1", "commence_time": "2026-12-09T00:00:00Z", "home_team": "Toronto Maple Leafs",
@@ -319,8 +356,7 @@ def data(tmp_path, monkeypatch):
     tg, gg = history()
     tg.to_parquet(tmp_path / "work" / "team_games.parquet")
     gg.to_parquet(tmp_path / "work" / "goalie_games.parquet")
-    monkeypatch.setattr(C, "load_models", lambda: (NO_ADJ, SIM))
-    monkeypatch.setattr(C, "N_SIMS", 1000)
+    monkeypatch.setattr(C, "load_models", lambda: (NO_ADJ, SIM, SP))
     monkeypatch.setattr(C, "fetch_dailyfaceoff", lambda d: "")
     monkeypatch.setattr(C, "fetch_results", lambda d: pd.DataFrame(columns=["game_id", "schedule_state", "home_goals", "away_goals"]))
     monkeypatch.setattr(C, "last_night", lambda d: _yesterday_scores(tg))
@@ -348,7 +384,7 @@ def test_morning_card_idempotent_and_no_key(data, monkeypatch):
     assert C.run("morning", TODAY, now=MORNING) == 0
     card = (data / "cards" / f"card_{TODAY}.md").read_text()
     assert "SECRET-KEY-123" not in card
-    assert "77" in card and "Phase 3 grade" in card and "paper" in card.lower()
+    assert "77" in card and "Score model" in card and "FAILED" in card and "paper" in card.lower()
     assert "Nowhere Rovers" in card  # unmapped team: WARN, game skipped
     assert f"WARN: No data report for {TODAY}" in card   # reports/data_<date>.md missing
     assert "MTL has used no other goalie this season" in card and "TOR has used no other" not in card
