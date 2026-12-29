@@ -1,4 +1,4 @@
-"""Which games are plays (D44), the bet log, and settling yesterday's plays.
+"""Which games are plays (D44), the bet log, and settling yesterday's plays. Since D61 the card passes one flat bar (1.5%) instead.
 A play needs expected value = model chance x decimal price - 1 of at least 3% (favourites and -110..+110) or
 5% (+111 and longer); at most 3 a day, best EV first; an unconfirmed goalie's backup must also clear the bar.
 Every play is a flat 1-unit paper bet (D44 amendment 3); quarter Kelly is logged only for later comparison.
@@ -9,11 +9,11 @@ import pandas as pd
 from nhl.card.odds import fair_and_best
 
 KELLY_FRACTION, KELLY_CAP = 0.25, 0.01  # logged for comparison only; not used while paper (D44 amendment 3)
-MODEL, OLD_MODEL = "score model", "simulator"  # which model made a pick (D55); change MODEL whenever pricing changes
+MODEL, OLD_MODEL = "opening-line formula", "simulator"  # which model made a pick (D55: "score model", D61: this one); change MODEL whenever pricing changes
 LOG_COLS = ["date", "game_id", "game", "commence_utc", "home", "away", "side", "team", "american", "book", "decimal",
             "p_model", "p_fair", "ev", "bar", "stake_flat", "stake_kelly", "result", "units", "units_kelly",
             "p_fair_close", "clv", "taken_at", "close_source", "clv_note", "recheck_note", "goalie_close",
-            "goalie_close_confirmed", "opp_goalie_close", "goalie_checked_at", "alert_sent", "model"]
+            "goalie_close_confirmed", "opp_goalie_close", "goalie_checked_at", "alert_sent", "model", "p_watch"]  # p_watch = the score model's chance of our side, for the goalie watch (D61)
 
 
 def american_to_decimal(a: float) -> float:
@@ -26,7 +26,7 @@ def ev_bar(american: float) -> float:
     return 0.05 if american >= 111 else 0.03
 
 
-def plays(priced: pd.DataFrame, fair_best: pd.DataFrame, confirmed: pd.DataFrame) -> pd.DataFrame:
+def plays(priced: pd.DataFrame, fair_best: pd.DataFrame, confirmed: pd.DataFrame, flat_bar=None) -> pd.DataFrame:
     """priced = price_slate output (with game_date, home, away); fair_best = odds.fair_and_best output;
     confirmed = DataFrame(game_id, team, confirmed). Returns every qualifying play (no daily cap, D44 amendment 3), highest EV first, in bet-log columns."""
     conf = {(g, t): bool(c) for g, t, c in zip(confirmed.game_id, confirmed.team, confirmed.confirmed)}
@@ -37,12 +37,12 @@ def plays(priced: pd.DataFrame, fair_best: pd.DataFrame, confirmed: pd.DataFrame
             if price is None or pd.isna(price):
                 continue
             to_side = (lambda p: p) if side == "home" else (lambda p: 1 - p)
-            dec, bar = american_to_decimal(price), ev_bar(price)
+            dec, bar = american_to_decimal(price), ev_bar(price) if flat_bar is None else flat_bar
             # D44: "that team's other goalie" = the team being bet on, only if its goalie is unconfirmed
             chances = [r.p_home] + ([getattr(r, f"p_home_alt_{side}_goalie")]
                                     if not conf.get((r.game_id, getattr(r, side)), False) else [])
             evs = [to_side(p) * dec - 1 for p in chances]
-            if min(evs) < bar:
+            if not min(evs) >= bar:  # also stops a blank chance
                 continue
             p = to_side(r.p_home)
             rows.append(dict(date=pd.Timestamp(r.game_date).date(), game_id=r.game_id, game=r.game,
@@ -50,7 +50,8 @@ def plays(priced: pd.DataFrame, fair_best: pd.DataFrame, confirmed: pd.DataFrame
                              team=getattr(r, side), american=price, book=getattr(r, f"best_{side}_book"),
                              decimal=dec, p_model=p, p_fair=to_side(r.fair_home), ev=evs[0], bar=bar, stake_flat=1.0,
                              stake_kelly=min(KELLY_FRACTION * evs[0] / (dec - 1), KELLY_CAP), result="open",
-                             taken_at=getattr(r, "taken_at", None), model=MODEL))
+                             taken_at=getattr(r, "taken_at", None), model=MODEL,
+                             p_watch=to_side(getattr(r, "p_score", np.nan))))
     out = pd.DataFrame(rows, columns=LOG_COLS)
     return out.sort_values("ev", ascending=False, kind="stable").reset_index(drop=True)
 
@@ -63,11 +64,11 @@ def cashed_out(log: pd.DataFrame) -> pd.Series:
 
 def append_day(log, new: pd.DataFrame, day, keep_ids=()) -> pd.DataFrame:
     """The log with `day`'s rows replaced by `new`, so re-running a morning never duplicates plays. Rows of games
-    in `keep_ids` (already started, D44 amendment) and cashed-out bets (D52) are kept as they were."""
+    in `keep_ids` (already started, D44 amendment), cashed-out bets (D52) and an earlier model's plays (D61) are kept as they were."""
     if log is None or log.empty:
         return new.reset_index(drop=True)
     keep = log[(pd.to_datetime(log.date).dt.date != pd.Timestamp(day).date()) | log.game_id.isin(list(keep_ids))
-               | cashed_out(log)]
+               | cashed_out(log) | (log.model.notna() & (log.model != MODEL) if "model" in log else False)]
     return pd.concat([keep, new], ignore_index=True) if len(new) else keep.reset_index(drop=True)
 
 

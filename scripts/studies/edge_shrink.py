@@ -61,9 +61,9 @@ def _american(x):
     return v if abs(v) >= 100 else np.nan
 
 
-def _prices(event):
+def _prices(event, items=None):
     """The first book holding a full opening and closing two-way moneyline (books inside a 1-12% margin only)."""
-    items = {x["provider"]["name"]: x for x in _get(ODDS.format(event)).get("items", [])}
+    items = {x["provider"]["name"]: x for x in (_get(ODDS.format(event)).get("items", []) if items is None else items)}
     for book in ("ESPN BET", "DraftKings"):
         x = items.get(book) or {}
         ml = lambda side, when: _american((((x.get(side) or {}).get(when) or {}).get("moneyLine") or {}).get("american"))

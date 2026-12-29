@@ -357,6 +357,7 @@ def data(tmp_path, monkeypatch):
     tg.to_parquet(tmp_path / "work" / "team_games.parquet")
     gg.to_parquet(tmp_path / "work" / "goalie_games.parquet")
     monkeypatch.setattr(C, "load_models", lambda: (NO_ADJ, SIM, SP))
+    monkeypatch.setattr(C, "_formula", lambda day, games, priced, *a: priced[["game_id"]].assign(p_close=priced.p_home, goals_close=np.nan))
     monkeypatch.setattr(C, "fetch_dailyfaceoff", lambda d: "")
     monkeypatch.setattr(C, "fetch_results", lambda d: pd.DataFrame(columns=["game_id", "schedule_state", "home_goals", "away_goals"]))
     monkeypatch.setattr(C, "last_night", lambda d: _yesterday_scores(tg))
@@ -384,7 +385,7 @@ def test_morning_card_idempotent_and_no_key(data, monkeypatch):
     assert C.run("morning", TODAY, now=MORNING) == 0
     card = (data / "cards" / f"card_{TODAY}.md").read_text()
     assert "SECRET-KEY-123" not in card
-    assert "77" in card and "Score model" in card and "FAILED" in card and "paper" in card.lower()
+    assert "77" in card and "Opening-line formula" in card and "NOT VERIFIED" in card and "paper" in card.lower()
     assert "Nowhere Rovers" in card  # unmapped team: WARN, game skipped
     assert f"WARN: No data report for {TODAY}" in card   # reports/data_<date>.md missing
     assert "MTL has used no other goalie this season" in card and "TOR has used no other" not in card

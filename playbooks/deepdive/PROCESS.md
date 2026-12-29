@@ -11,7 +11,7 @@ measured mainly by closing-line value (CLV) and by whether lines move toward the
 
 ## 2. Ground rules
 
-- **Betting lines are never model inputs.** Lines are only for comparison and logging, never to build the prediction. A model anchored to the market can't beat it (D4, Ryne's decision).
+- **Betting lines are never a model input for the score model and the ratings** (D4). The live card is the exception since D61, Ryne's decision: the opening-line formula uses past and current lines on purpose.
 - A data pull that comes back short must stop the card, never pass silently (`CHECKS.md`).
 - A card that is only ready after the line has moved counts as a failure (D6).
 - This playbook is the single source of truth (D13): no rule lives only in chat or memory.
@@ -115,10 +115,10 @@ The next morning's `card` run settles yesterday's plays and works out closing-li
 **The rules in plain words (D44):**
 - Goalies: the starting-goalie page on DailyFaceoff. If a team is missing, we use the goalie with the most starts in the team's last 10 games (or the other goalie if he started yesterday). Morning goalies are "unconfirmed"; the card says so.
 - The fair price is Pinnacle's price with the bookmaker's margin removed (median of all books if Pinnacle is missing). The bet price is the best one across regulated US books Ryne can legally use in Louisiana (DraftKings, FanDuel, BetMGM, Caesars, BetRivers, ESPN Bet, Fanatics, Hard Rock Bet, Bally Bet); offshore books never set the best price (D44 amendment).
-- The bet log's `model` column says which model made each pick: "score model" since D55, "simulator" before. Their records are kept apart.
-- The model's win chance is never mixed with the market. Odds are only for comparing.
-- A play needs expected value (EV) of at least 3% for favourites and lines from -110 to +110, and at least 5% for underdogs of +111 or longer. EV = model chance x decimal price - 1.
-- Every game that clears its bar is a play (no daily limit, D44 amendment 3), listed highest EV first. If a goalie is unconfirmed, the play must also clear its bar with that team's other goalie in net.
+- The bet log's `model` column says which model made each pick: "opening-line formula" since D61, "score model" for D55 to D61, "simulator" before. Their records are kept apart.
+- The card's "Model %" is where the opening-line formula expects the fair chance to close (D61): DraftKings' price now, moved by what past lines, past line moves, the score model, rest and missing regulars predict. Totals work the same way, in goals. If ESPN's prices are missing or incomplete there are no plays.
+- A play needs expected value (EV) above 1.5%, for every price, moneyline or total (D61; before that 3% and 5%). EV = model chance x decimal price - 1. At most one total per game.
+- Every game that clears its bar is a play (no daily limit, D44 amendment 3), listed highest EV first. The formula does not use tonight's goalie, so the backup-goalie check is gone (D61); the goalie watch still alerts on moneyline plays, using the score model's change. It does not cover totals.
 - While paper logging, every play is a flat 1-unit bet. Quarter Kelly is still logged in the bet log, only to compare later; real-money staking is a new decision when the go-live test is passed.
 - A hand re-run of the card never prices or re-logs a game that has started: its logged goalies and plays stay as they were.
 

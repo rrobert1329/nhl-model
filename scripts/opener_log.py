@@ -4,7 +4,6 @@ When new openers appear it also saves what every US sportsbook offers at that mo
 Usage: python -m scripts.opener_log
 """
 import os
-from concurrent.futures import ThreadPoolExecutor
 
 import pandas as pd
 
@@ -75,12 +74,13 @@ def main() -> None:
     now = pd.Timestamp.now("UTC")
     today = now.tz_convert("America/Chicago").normalize()
     ev = [e for n in range(4) for e in _events(f"{today + pd.Timedelta(days=n):%Y%m%d}")]
-    with ThreadPoolExecutor(8) as ex:
-        found = list(ex.map(lambda e: prices(e["id"]), ev))
+    found = [prices(e["id"]) for e in ev]   # one at a time: asked for 8 at once, ESPN sent GitHub empty answers (2026-12-29)
     # games without a price are saved too: they show how long before we first saw one that there was none
     rows = pd.DataFrame([{**e, **(p or dict.fromkeys(PRICES, float("nan"))), "seen_at": now.isoformat()} for e, p in zip(ev, found)])
     path = settings.WORK_DIR / "opener_log.parquet"
     old = pd.read_parquet(path) if path.exists() else None
+    if old is not None and len(rows):   # an empty answer for a game that had a price is ESPN's miss, not news
+        rows = rows[rows.open_home.notna() | ~rows.id.isin(old.id[old.open_home.notna()])]
     new = add_new(old, rows) if len(rows) else old
     if new is not None:
         path.parent.mkdir(parents=True, exist_ok=True)

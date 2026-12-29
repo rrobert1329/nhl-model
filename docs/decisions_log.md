@@ -978,3 +978,16 @@ Numbering note (2026-12-22): this rule was D49 on its branch; renamed D51 when m
   the 27 names already confirmed at 5 a.m. were right 93%. The 73-75% others report is a choice between the goalies dressed that night,
   an easier question. What is left is news speed: getting confirmed names earlier, not guessing better from history.
   Study: `scripts/studies/starter_guess.py`, report `docs/starter_guess_report.md`.
+- **D61. 2026-12-29, Ryne - The opening-line formula (edge search idea 11) is the live model, before its live test has passed.** "Merge everything and
+  make this the current model. Then run it for the games today." This overrides two earlier rules: lines were never a model input (D4), and picks change only
+  once an edge is verified (D60). Still paper only.
+  (1) The card predicts tonight's closing moneyline and total with the frozen numbers (`scripts/studies/edge_frozen.json`) and bets at the best regulated US price
+  when the value is above 1.5%. No backup-goalie check, at most one total per game.
+  (2) The price on offer when the card runs stands in for the opener, as in the live test's rule. Checked on Dec 9-27 before going live (moneylines only, best US price, bar 1.5%): at 5 a.m.
+  19 bets, CLV -1.1%, against -3.2% on 26 bets if the true opener is used; at our first look the day before 25 bets, +0.6%. **So the morning card has shown no edge; the gain was measured at
+  the opener.** All of these are too few to be sure.
+  (3) Records are kept apart by model. The score model's own play of this morning (ANA) stays in its record. Totals have their own log, `work/totals_log.parquet`; the dashboard does not read it yet.
+  (4) The goalie watch still covers moneylines: it adds the score model's change in chance to the formula's number. Totals are not watched.
+  (5) The live test of idea 11 goes on unchanged and is still what decides whether the edge is verified. The formula is not refitted.
+  (6) "Merge everything" also brought in PR 10 (D57, D58): two failed goalie tests, switches off, no effect on picks.
+  Found on the way: ESPN sent GitHub's machines empty answers when asked for 8 games at once, so `opener-log` saw no prices overnight. It now asks one at a time.
