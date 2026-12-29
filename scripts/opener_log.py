@@ -75,9 +75,6 @@ def main() -> None:
     now = pd.Timestamp.now("UTC")
     today = now.tz_convert("America/Chicago").normalize()
     ev = [e for n in range(4) for e in _events(f"{today + pd.Timedelta(days=n):%Y%m%d}")]
-    import requests
-    for e in ev[:13]:
-        r = requests.get(ODDS.format(e["id"]), timeout=30); print("DEBUG", e, r.status_code, len(r.text), r.headers.get("age"), r.headers.get("cache-control"), r.text[:60], prices(e["id"]) is not None)
     with ThreadPoolExecutor(8) as ex:
         found = list(ex.map(lambda e: prices(e["id"]), ev))
     # games without a price are saved too: they show how long before we first saw one that there was none
