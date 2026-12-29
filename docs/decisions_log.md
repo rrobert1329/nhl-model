@@ -864,3 +864,35 @@ Numbering note (2026-12-22): this rule was D49 on its branch; renamed D51 when m
   gain from tidying them. But knowing *who starts* matters: with the real starters the line follows 22% of our gap (was 16%).
   The fallback rule names the right starter 65% of the time, and both starters in only 43% of games. Study: `scripts/studies/goalie_fix.py`, report
   `docs/goalie_fix_report.md`. The switches stay in the engine, off.
+- **D58. 2026-12-29, Ryne (autopilot) - Predict the starting goalie better (edge search idea 2; rule committed before any of its
+  numbers was computed).** Run under the search rules Ryne agreed to ("Agree with all 3"): study only, free data, no card change
+  without their yes, a real edge = average closing-line value of +1% or more. Those rules carry the number D57 on the PR 9 branch.
+  **Why.** With the real starters the opening line follows 22% of our gap, with the D44 fallback rule 16%. The fallback names the
+  right starter 65% of the time. Others report about 73-75% from start history alone (eyewall-pipeline, 7,837 choices) and 70%
+  (Sportlogiq, 2019-20).
+  **Already seen, so not fully fresh:** the fallback's hit rate by season, and today's model and the real-starter model on all 4,510
+  opener games. No starter model of ours has been fitted or scored.
+  **Starter model** (`nhl/engine/starter.py`). For each team-game, the goalies who played for that team in its last 25 games
+  and whose latest game anywhere was for that team, plus "somebody else". A conditional logit (scores turned into chances that add to
+  100%) on facts known before the game day: share of the team's last 10 starts; faded share of its last 40 (half-life 15);
+  started the last game; started the last two; started yesterday; log of days since his last start (at most 30); did not
+  play in the team's last 10 games; team plays tomorrow x share of last 10; his quality rating (D24); for "somebody else"
+  a constant and whether it is among the team's first 5 games of the season. Small ridge penalty 0.001. Fitted once on 2015-2022, regular
+  season. No list of features is tried and trimmed.
+  **In the score model.** Each side's goalie effect becomes the average over the possible starters, weighted by their chances
+  ("somebody else" = average goalie). Everything else is the live model, nothing refitted. The version with only the most
+  likely starter is reported, and decides nothing.
+  **Step A, prediction, build seasons 2023-2024:** the most likely starter must be right at least 3 points more often than the fallback.
+  A fail stops the study.
+  **Step B, better model.** On the 2023-24 and 2024-25 opener games the correlation between our gap and the opener-to-close move must
+  rise. Then once on the check games (2025-26 and 2026-27 to Dec 27): the change in that correlation has a 97.5% range (idea 2;
+  whole game days resampled, 2,000 draws, seed 58) entirely above 0, and score log loss on the check games is not
+  worse than the fallback version by more than 0.0005. A pass is proposed to Ryne as a better model, not as an edge.
+  **Step C, real edge.** Bets at the opener with its price rebuilt at a 103.2% total, no daily cap. Two betting rules: (1) today's bars, 3% or
+  5%, on the model's own chance; (2) the chance shrunk to the share w the line follows, w fitted on the build games, bar 0%. On the build
+  games pick the one with the higher closing-line value among those with 100 or more bets a season; if neither has 100, C fails. Pass on
+  the check games: average closing-line value at least +1%, 97.5% range above 0, at least 100 bets a season. Even then it must
+  repeat on games not yet played.
+  **Reported only:** hit rate by season; whether an 80% chance comes true 80% of the time; the same with
+  yesterday's games hidden (what is known the evening before); our starter model against DailyFaceoff's 5 a.m. names on the card's games
+  since Dec 8.
