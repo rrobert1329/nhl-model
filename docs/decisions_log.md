@@ -852,3 +852,15 @@ Numbering note (2026-12-22): this rule was D49 on its branch; renamed D51 when m
   **Report only:** each setting switched on alone; first-20-games and later; games with a goalie in his first season.
   **The card.** A pass is proposed to Ryne in a pull request that switches the settings on, with a new name in the bet log's
   `model` column. A fail leaves the settings off and the card as it is.
+- **D57 result, 2026-12-29: FAIL, the card does not change.** Best settings on tuning: no summer pull (c = 1), prior 140 instead
+  of 90.8, new goalies at -0.02 instead of 0, memory unchanged. Score log loss, tuning 3.72600 -> 3.72578 (gain 0.0002, needs
+  0.0005), check 3.79801 -> 3.79750 (0.0005 better, +/- 0.0004); three-way result a hair better on both. The summer pull,
+  the main idea, did not help on its own: every value below 1 was worse. The new-goalie level helped only 0.0001.
+  **Opener yardstick, 4,510 games, fallback goalies:** the line follows 16.8% of our gap (was 16.4%); correlation 0.223 (was
+  0.220), change +0.004 (95% range -0.000 to +0.008): no clear change. With the real starters known the correlation got slightly
+  worse (0.305 to 0.298, range of the change -0.010 to -0.002). Win-chance log loss against results 0.66858 (was 0.66866; the
+  opener itself 0.66700). Reported only: 2025-26 score log loss 3.7602 vs 3.7604, 2026-27 to date 3.7809 vs 3.7805.
+  **Exploratory, decides nothing.** Taking goalie ratings out completely costs only 0.0025 on tuning, so there was little to
+  gain from tidying them. But knowing *who starts* matters: with the real starters the line follows 22% of our gap (was 16%).
+  The fallback rule names the right starter 65% of the time, and both starters in only 43% of games. Study: `scripts/studies/goalie_fix.py`, report
+  `docs/goalie_fix_report.md`. The switches stay in the engine, off.
