@@ -1001,7 +1001,8 @@ Numbering note (2026-12-22): this rule was D49 on its branch; renamed D51 when m
   moment. The look is saved in `work/opener_looks.parquet` whether or not it gives a bet. It is never priced again: no second chance at a better price, and **no new bets on game day**.
   A game we miss before game day gets no bet.
   (3) *What the formula sees.* The same inputs, plus the schedule between now and the game, so a team that plays the night before counts as tired as it did in the study. Last night's scores are filled in from the NHL
-  feed; their expected goals are not there yet, so the ratings are a day older than at 5 a.m. (the study's version with data 3 or more days old still gave +3.0%).
+  feed; their expected goals are not there yet, so the ratings are a day older than at 5 a.m. Checked on 26 past games (Dec 13-20): identical predictions with the full tables, at most 0.15 points of win chance and
+  0.006 goals apart without last night's expected goals; leaving the schedule out would have cost up to 3.6 points.
   (4) *Morning card.* Settles, lists the bets already made next to the market now, and refreshes the goalies and the score model's chance, so the goalie alerts (D50) still compare with the morning's goalies as before.
   (5) *Odds credits* (500 free a month): morning 2, closing snapshots 6, each look 2, at most 4 looks a day. At worst 16 a day, usually about 12. `opener_books` (up to 4 a day, never read by anything) stops.
   (6) *Judging it.* The live test of idea 11 is unchanged and still decides. Its bets are counted by its own script, so a cash-out alert never removes one there. Paper only.

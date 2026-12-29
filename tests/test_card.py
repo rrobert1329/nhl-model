@@ -36,6 +36,11 @@ def slate_df():
                              neutral=[False, False], venue=[None, None], venue_tz=[None, None]))
 
 
+def _tonight(day):
+    """The schedule: two games on TODAY, none on other days."""
+    return slate_df() if day == TODAY else slate_df().iloc[:0]
+
+
 def starters_df(confirmed=False):
     return pd.DataFrame(dict(game_id=[9001, 9001, 9002, 9002], team=["TOR", "MTL", "BOS", "NYR"],
                              goalie_id=[1, 5, 3, 6], source="fallback", confirmed=confirmed))
@@ -357,7 +362,8 @@ def data(tmp_path, monkeypatch):
     tg.to_parquet(tmp_path / "work" / "team_games.parquet")
     gg.to_parquet(tmp_path / "work" / "goalie_games.parquet")
     monkeypatch.setattr(C, "load_models", lambda: (NO_ADJ, SIM, SP))
-    monkeypatch.setattr(C, "_formula", lambda day, games, priced, *a: priced[["game_id"]].assign(p_close=priced.p_home, goals_close=np.nan))
+    monkeypatch.setattr(C, "_formula", lambda day, games, priced, *a: priced[["game_id"]].assign(p_close=priced.p_score, goals_close=np.nan))
+    monkeypatch.setattr(C.opening, "update_history", lambda *a: None)
     monkeypatch.setattr(C, "fetch_dailyfaceoff", lambda d: "")
     monkeypatch.setattr(C, "fetch_results", lambda d: pd.DataFrame(columns=["game_id", "schedule_state", "home_goals", "away_goals"]))
     monkeypatch.setattr(C, "last_night", lambda d: _yesterday_scores(tg))
@@ -368,7 +374,8 @@ def data(tmp_path, monkeypatch):
 def _events(home_price=-110, away_price=-110):
     def bk(key, h, a):
         return {"key": key, "markets": [{"key": "h2h", "outcomes": [
-            {"name": "Toronto Maple Leafs", "price": h}, {"name": "Montréal Canadiens", "price": a}]}]}
+            {"name": "Toronto Maple Leafs", "price": h}, {"name": "Montréal Canadiens", "price": a}]},
+            {"key": "totals", "outcomes": [{"name": n, "price": -110, "point": 6.5} for n in ("Over", "Under")]}]}
     return [{"id": "g1", "commence_time": "2026-12-09T00:00:00Z", "home_team": "Toronto Maple Leafs",
              "away_team": "Montréal Canadiens", "bookmakers": [bk("pinnacle", -400, 300), bk("draftkings", 250, -300)]},
             {"id": "g2", "commence_time": "2026-12-11T00:00:00Z", "home_team": "Toronto Maple Leafs",  # later day
@@ -377,10 +384,63 @@ def _events(home_price=-110, away_price=-110):
              "away_team": "Montréal Canadiens", "bookmakers": []}]
 
 
+def _bet_early():
+    """The opening look the evening before: one play, TOR at +250 (game 9001)."""
+    assert C.run("open", TODAY - timedelta(days=1), now=MORNING - pd.Timedelta(hours=14)) == 0
+
+
+def test_open_look_bets_each_later_game_once(data, monkeypatch):
+    monkeypatch.setattr(C, "slate", _tonight)
+    monkeypatch.setenv("ODDS_API_KEY", "k")
+    asked = []
+    monkeypatch.setattr(C, "fetch_odds", lambda key, **k: asked.append(k) or (_events(), 7))
+    monkeypatch.setattr(C, "_formula", lambda day, games, priced, *a: priced[["game_id"]].assign(p_close=priced.p_score, goals_close=8.0))
+    _bet_early()
+    log, looks, tot = (pd.read_parquet(data / "work" / f"{n}.parquet") for n in ("bet_log", "opener_looks", "totals_log"))
+    assert log[["game_id", "side", "american", "result"]].values.tolist() == [[9001, "home", 250, "open"]] and log.date.iloc[0] == TODAY
+    assert looks.game_id.tolist() == [9001] and tot.side.tolist() == ["over"]                                  # BOS game: no price yet, no look
+    assert "TOR to win" in (data / "cards" / f"opening_{TODAY}.md").read_text() and asked == [dict(regions="us", markets="h2h,totals")]
+    _bet_early()                                                                                             # a second look changes nothing
+    assert len(pd.read_parquet(data / "work" / "bet_log.parquet")) == 1 and len(pd.read_parquet(data / "work" / "totals_log.parquet")) == 1
+    for _ in range(4):
+        _bet_early()
+    assert len(asked) == C.MAX_LOOKS                                                                         # odds credits: 4 looks a day
+
+
+def test_open_look_keeps_tonights_games_out_of_the_odds_log_and_bets(data, monkeypatch):
+    monkeypatch.setattr(C, "slate", _tonight)
+    monkeypatch.setenv("ODDS_API_KEY", "k")
+    monkeypatch.setattr(C, "fetch_odds", lambda key, **k: (_events(), 7))
+    assert C.run("open", TODAY, now=MORNING) == 0                       # TOR-MTL is tonight, g2 is two days later
+    assert set(pd.read_parquet(data / "work" / "odds_log.parquet").game) == {"g2"}
+    assert not (data / "work" / "bet_log.parquet").exists()
+
+
+def test_a_game_the_night_before_makes_a_team_tired(data, monkeypatch):
+    # looking two days ahead: TOR plays tomorrow (not played yet), so on the day itself it is tired
+    tom = TODAY + timedelta(days=1)
+    monkeypatch.setattr(C, "slate", lambda d: slate_df().iloc[:1].assign(game_id=9100, game_date=d) if d == tom else slate_df().iloc[:0])
+    tg = pd.read_parquet(data / "work" / "team_games.parquet")
+    x = C._scheduled(TODAY, TODAY + timedelta(days=2), tg)
+    assert sorted(x.team) == ["MTL", "TOR"] and x.goals_for.isna().all()
+    rows = S.today_rows(slate_df().assign(game_date=TODAY + timedelta(days=2)), starters_df(), pd.concat([tg, x], ignore_index=True))
+    assert rows.home_b2b.tolist() == [True, False]
+
+
+def test_morning_makes_no_new_bets(data, monkeypatch):
+    monkeypatch.setattr(C, "slate", _tonight)
+    monkeypatch.setenv("ODDS_API_KEY", "k")
+    monkeypatch.setattr(C, "fetch_odds", lambda key, **k: (_events(), 7))
+    assert C.run("morning", TODAY, now=MORNING) == 0
+    assert not (data / "work" / "bet_log.parquet").exists()
+    assert "No bets for today's games" in (data / "cards" / f"card_{TODAY}.md").read_text()
+
+
 def test_morning_card_idempotent_and_no_key(data, monkeypatch):
-    monkeypatch.setattr(C, "slate", lambda d: slate_df())
+    monkeypatch.setattr(C, "slate", _tonight)
     monkeypatch.setenv("ODDS_API_KEY", "SECRET-KEY-123")
-    monkeypatch.setattr(C, "fetch_odds", lambda key: (_events(), 77))
+    monkeypatch.setattr(C, "fetch_odds", lambda key, **k: (_events(), 77))
+    _bet_early()
     assert C.run("morning", TODAY, now=MORNING) == 0
     assert C.run("morning", TODAY, now=MORNING) == 0
     card = (data / "cards" / f"card_{TODAY}.md").read_text()
@@ -392,31 +452,31 @@ def test_morning_card_idempotent_and_no_key(data, monkeypatch):
     log = pd.read_parquet(data / "work" / "bet_log.parquet")
     assert len(log) == 1 and log.side.iloc[0] == "home"  # TOR at +250 at DraftKings
     assert len(pd.read_parquet(data / "work" / "goalie_log.parquet")) == 4
-    assert pd.read_parquet(data / "work" / "odds_log.parquet").taken_at.nunique() == 2
+    assert pd.read_parquet(data / "work" / "odds_log.parquet").taken_at.nunique() == 3   # the look and two mornings
 
 
 def test_morning_prices_every_game_when_last_night_is_missing_from_the_tables(data, monkeypatch):
     tg = pd.read_parquet(data / "work" / "team_games.parquet")
     tg[tg.game_date < tg.game_date.max()].to_parquet(data / "work" / "team_games.parquet")
-    monkeypatch.setattr(C, "slate", lambda d: slate_df())
+    monkeypatch.setattr(C, "slate", _tonight)
     monkeypatch.setenv("ODDS_API_KEY", "k")
-    monkeypatch.setattr(C, "fetch_odds", lambda key: (_events(), 7))
+    monkeypatch.setattr(C, "fetch_odds", lambda key, **k: (_events(), 7))
     assert C.run("morning", TODAY, now=MORNING) == 0
-    assert len(pd.read_parquet(data / "work" / "bet_log.parquet")) == 1      # nothing skipped
     card = (data / "cards" / f"card_{TODAY}.md").read_text()
     assert "filled in from the NHL feed" in card and "BOS, MTL, NYR, TOR" in card
 
 
 def test_morning_holds_plays_when_last_night_cannot_be_read(data, monkeypatch):
-    monkeypatch.setattr(C, "slate", lambda d: slate_df())
+    monkeypatch.setattr(C, "slate", _tonight)
     monkeypatch.setenv("ODDS_API_KEY", "k")
-    monkeypatch.setattr(C, "fetch_odds", lambda key: (_events(), 7))
+    monkeypatch.setattr(C, "fetch_odds", lambda key, **k: (_events(), 7))
 
     def down(d):
         raise RuntimeError("feed down")
     monkeypatch.setattr(C, "last_night", down)
     assert C.run("morning", TODAY, now=MORNING) == 0
-    assert len(pd.read_parquet(data / "work" / "bet_log.parquet")) == 0
+    assert C.run("open", TODAY - timedelta(days=1), now=MORNING - pd.Timedelta(hours=14)) == 1               # no bets on stale rest
+    assert not (data / "work" / "bet_log.parquet").exists() and not (data / "work" / "opener_looks.parquet").exists()
     card = (data / "cards" / f"card_{TODAY}.md").read_text()
     assert "Could not read last night's games" in card and "feed down" in card
 
@@ -427,9 +487,10 @@ def _dfo(starters):
 
 
 def test_recheck_flags_a_play_whose_starter_changed_and_reprices_it(data, monkeypatch):
-    monkeypatch.setattr(C, "slate", lambda d: slate_df())
+    monkeypatch.setattr(C, "slate", _tonight)
     monkeypatch.setenv("ODDS_API_KEY", "k")
-    monkeypatch.setattr(C, "fetch_odds", lambda key: (_events(), 7))
+    monkeypatch.setattr(C, "fetch_odds", lambda key, **k: (_events(), 7))
+    _bet_early()
     assert C.run("morning", TODAY, now=MORNING) == 0
     morning = pd.read_parquet(data / "work" / "goalie_log.parquet")
     play = pd.read_parquet(data / "work" / "bet_log.parquet").iloc[0]           # TOR, game 9001
@@ -450,9 +511,10 @@ def test_recheck_flags_a_play_whose_starter_changed_and_reprices_it(data, monkey
 
 
 def test_recheck_with_no_changes_says_so(data, monkeypatch):
-    monkeypatch.setattr(C, "slate", lambda d: slate_df())
+    monkeypatch.setattr(C, "slate", _tonight)
     monkeypatch.setenv("ODDS_API_KEY", "k")
-    monkeypatch.setattr(C, "fetch_odds", lambda key: (_events(), 7))
+    monkeypatch.setattr(C, "fetch_odds", lambda key, **k: (_events(), 7))
+    _bet_early()
     assert C.run("morning", TODAY, now=MORNING) == 0
     same = pd.read_parquet(data / "work" / "goalie_log.parquet").drop(columns="date")
     monkeypatch.setattr(C, "project", _dfo(same))
@@ -476,9 +538,10 @@ def _recheck_with(data, monkeypatch, team, p_home, now="2026-12-08T22:45:00Z"):
 
 @pytest.fixture
 def one_play(data, monkeypatch):
-    monkeypatch.setattr(C, "slate", lambda d: slate_df())
+    monkeypatch.setattr(C, "slate", _tonight)
     monkeypatch.setenv("ODDS_API_KEY", "k")
-    monkeypatch.setattr(C, "fetch_odds", lambda key: (_events(), 7))
+    monkeypatch.setattr(C, "fetch_odds", lambda key, **k: (_events(), 7))
+    _bet_early()
     assert C.run("morning", TODAY, now=MORNING) == 0
     play = pd.read_parquet(data / "work" / "bet_log.parquet").iloc[0]
     assert (play.team, play.side) == ("TOR", "home")
@@ -512,7 +575,7 @@ def test_rerun_keeps_a_cashed_out_bet_and_does_not_bet_the_game_again(data, monk
     after = pd.read_parquet(data / "work" / "bet_log.parquet")
     assert list(after.game_id) == [9001] and P.cashed_out(after).all()
     card = (data / "cards" / f"card_{TODAY}.md").read_text()
-    assert "PLAY TOR" not in card and "cashed out earlier today" in card
+    assert "Cashed out after a goalie alert" in card
 
 
 def test_cashed_out_with_an_older_log_is_all_false():
@@ -538,16 +601,17 @@ def test_recheck_logs_goalie_state_at_close_for_every_open_play(data, monkeypatc
 
 
 def test_rerun_after_a_start_keeps_started_games(data, monkeypatch):
-    monkeypatch.setattr(C, "slate", lambda d: slate_df())
+    monkeypatch.setattr(C, "slate", _tonight)
     monkeypatch.setenv("ODDS_API_KEY", "k")
-    monkeypatch.setattr(C, "fetch_odds", lambda key: (_events(), 7))
+    monkeypatch.setattr(C, "fetch_odds", lambda key, **k: (_events(), 7))
     morning_utc = pd.Timestamp("2026-12-08T12:07:00Z")
+    _bet_early()
     assert C.run("morning", TODAY, now=morning_utc) == 0
     before = pd.read_parquet(data / "work" / "bet_log.parquet")
     glog = pd.read_parquet(data / "work" / "goalie_log.parquet")
     assert list(before.game_id) == [9001] and len(glog) == 4
     # hand re-run after TOR-MTL (9001, 00:00 UTC) started, with odds that would no longer be a play
-    monkeypatch.setattr(C, "fetch_odds", lambda key: (_events(-400, 300), 7))
+    monkeypatch.setattr(C, "fetch_odds", lambda key, **k: (_events(-400, 300), 7))
     assert C.run("morning", TODAY, now=pd.Timestamp("2026-12-09T00:30:00Z")) == 0
     after = pd.read_parquet(data / "work" / "bet_log.parquet")
     pd.testing.assert_frame_equal(after[after.game_id == 9001].reset_index(drop=True), before)
@@ -565,7 +629,7 @@ def test_append_day_keeps_started_games():
 
 
 def test_no_key_card_has_model_prices_only(data, monkeypatch):
-    monkeypatch.setattr(C, "slate", lambda d: slate_df())
+    monkeypatch.setattr(C, "slate", _tonight)
     monkeypatch.delenv("ODDS_API_KEY", raising=False)
     assert C.run("morning", TODAY, now=MORNING) == 0
     card = (data / "cards" / f"card_{TODAY}.md").read_text()
@@ -597,14 +661,14 @@ def test_no_games_day(data, monkeypatch):
 def test_block_day_writes_no_card(data, monkeypatch):
     (data / "reports").mkdir()
     (data / "reports" / f"data_{TODAY}.md").write_text("# NHL data run\n\n**BLOCKED: nothing was updated**\n")
-    monkeypatch.setattr(C, "slate", lambda d: slate_df())
+    monkeypatch.setattr(C, "slate", _tonight)
     assert C.run("morning", TODAY, now=MORNING) == 1
     assert not (data / "cards" / f"card_{TODAY}.md").exists()
 
 
 def test_close_appends_snapshot_only(data, monkeypatch):
     monkeypatch.setenv("ODDS_API_KEY", "k")
-    monkeypatch.setattr(C, "fetch_odds", lambda key: (_events(), 5))
+    monkeypatch.setattr(C, "fetch_odds", lambda key, **k: (_events(), 5))
     assert C.run("close", TODAY) == 0
     assert C.run("close", TODAY) == 0
     log = pd.read_parquet(data / "work" / "odds_log.parquet")

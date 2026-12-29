@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 
 from nhl import settings
-from nhl.card.odds import US_BOOKS, _prob, devig_power, fetch_odds
+from nhl.card.odds import US_BOOKS, _prob, devig_power
 from nhl.card.plays import MODEL, american_to_decimal
 from nhl.card.slate import today_rows
 from nhl.engine.calibrate import _logit
@@ -85,7 +85,7 @@ def update_history(day, tg, warns) -> tuple[pd.DataFrame, pd.DataFrame]:
 
 def current_prices(table, totals) -> pd.DataFrame:
     """DraftKings' price on offer now: home, away, now_home, now_away, line, over, under (decimal). table = odds_table's snapshot,
-    totals = fetch_totals. Not from ESPN: it hides odds from some of GitHub's machines."""
+    totals = totals_table. Not from ESPN: it hides odds from some of GitHub's machines."""
     m = table[table.book == "draftkings"].assign(side=lambda x: "now_" + x.side).pivot_table(
         index=["home", "away", "commence_utc"], columns="side", values="american", aggfunc="first").reindex(columns=["now_home", "now_away"]).reset_index()
     t = totals[totals.book == "draftkings"].assign(dec=lambda x: x.american.map(american_to_decimal).astype(float)).pivot_table(
@@ -120,12 +120,13 @@ def score_model(games, starters, tg, gg, extra_tg, params, sim, sp) -> pd.DataFr
 
 def predict(games, now, lines, mins, tables, extra, models) -> pd.DataFrame:
     """One row per game: p_close (expected no-vig closing chance of the home side) and goals_close (expected closing total in goals).
-    now = current_prices (tonight only); tables = (team_games, goalie_games); extra = last night's rows of both; models = card.load_models()."""
+    now = current_prices (tonight only); tables = (team_games, goalie_games); extra = rows of both missing from the tables (last night's, and games still to be played before these); models = card.load_models()."""
     (tg, gg), (xtg, xgg) = tables, extra
     day = pd.Timestamp(games.game_date.iloc[0])
     tg, gg = tg[pd.to_datetime(tg.game_date) < day], gg[pd.to_datetime(gg.game_date) < day]
     plus = lambda a, b: pd.concat([a, b[~b.game_id.isin(a.game_id)]], ignore_index=True) if len(b) else a  # noqa: E731
     all_tg, all_gg = plus(tg, xtg), plus(gg, xgg)
+    done = all_tg[all_tg.goals_for.notna()]   # extra may hold games not played yet (D62)
     d = games[["game_id", "season", "home", "away"]].assign(game_date=day).merge(now, on=["home", "away"])
     ok = d.now_home.notna() & d.now_away.notna()
     d = d[ok].reset_index(drop=True)
@@ -144,7 +145,7 @@ def predict(games, now, lines, mins, tables, extra, models) -> pd.DataFrame:
     c = old[key].assign(mkt_h=old.close)
     past = es.goalie_tables(d, c, d[key], all_gg)
     d["mkt_gap_g"] = np.nan_to_num(es.market_rating(d, c, all_tg, goalies=past) - _logit(d.open.to_numpy()))
-    by = _last10(tg, tg.goals_for - tg.goals_against)
+    by = _last10(done, done.goals_for - done.goals_against)
     d["form"] = [_form(by, h, s, day) - _form(by, a, s, day) for h, a, s in zip(d.home, d.away, d.season)]
     d["home_tired"], d["away_tired"] = es.played_yesterday(d, all_tg)
     toi = mins.assign(team=np.where(mins.side == "home", mins.home, mins.away), game_date=pd.to_datetime(mins.game_date))
@@ -161,8 +162,8 @@ def predict(games, now, lines, mins, tables, extra, models) -> pd.DataFrame:
     log_open = np.log(d.goals_open.to_numpy())
     d["mkt_gap"] = np.nan_to_num(et.market_goals(d, t[key].assign(goals=t.close), all_tg) - log_open)
     d["gap"] = np.log(m.goals.to_numpy()) - log_open
-    total = (tg.goals_for + tg.goals_against).astype(float)
-    by = _last10(tg, total)
+    total = (done.goals_for + done.goals_against).astype(float)
+    by = _last10(done, total)
     d["form"] = [_form(by, h, s, day, total.mean()) + _form(by, a, s, day, total.mean()) for h, a, s in zip(d.home, d.away, d.season)]
     d["tired"] = np.sum(et.tired(d, all_tg), axis=0)
     d["load"] = es.missing_load(toi, d, total=True)
@@ -172,9 +173,8 @@ def predict(games, now, lines, mins, tables, extra, models) -> pd.DataFrame:
     return d[["game_id", "p_close", "goals_close"]]
 
 
-def fetch_totals(key, get=None) -> pd.DataFrame:
-    """Every regulated US book's total: home, away, commence_utc, book, side (over / under), line, american. One odds credit."""
-    js, _ = fetch_odds(key, **({"get": get} if get else {}), regions="us", markets="totals")
+def totals_table(js) -> pd.DataFrame:
+    """Every regulated US book's total from The Odds API's answer: home, away, commence_utc, book, side (over / under), line, american."""
     return pd.DataFrame([dict(home=full_name_to_code(e["home_team"]), away=full_name_to_code(e["away_team"]), commence_utc=e["commence_time"],
                               book=b["key"], side=o["name"].lower(), line=float(o["point"]), american=o["price"])
                          for e in js for b in e["bookmakers"] if b["key"] in US_BOOKS for m in b["markets"] if m["key"] == "totals"
