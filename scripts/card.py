@@ -29,6 +29,7 @@ from nhl.settings import season_of
 from nhl.teams import UnknownTeam, normalize_column
 
 CT = ZoneInfo("America/Chicago")
+MIN_DROP = 0.01   # a goalie alert needs our side's win chance to fall by at least 1 point (D63)
 MAX_LOOKS = 4   # opening looks a day, 2 odds credits each (D62)
 # per-play goalie columns the re-check keeps up to date (D50); the last check before the start is the close state
 WATCH_COLS = ["recheck_note", "goalie_close", "goalie_close_confirmed", "opp_goalie_close", "goalie_checked_at",
@@ -537,9 +538,9 @@ def recheck(day, now=None) -> int:
                     f"{_am(r.american)} ({'still clears' if ev_new >= r.bar else 'now below'} the {r.bar:.0%} bar)")
             log.loc[i, "recheck_note"] = note
             lines.append(f"- {r.team} ({r.away} @ {r.home}): {note}.")
-            # D50: alert only when the change makes our side less likely to win, once per goalie state
+            # D50, D63: alert only when the change costs our side at least MIN_DROP, once per goalie state
             key = ";".join(f"{c.team}={_norm_id(c.goalie_id_now)}/{bool(c.confirmed_now)}" for c in ch.itertuples())
-            if p_new < r.p_model and log.loc[i, "alert_sent"] != key:
+            if r.p_model - p_new >= MIN_DROP and log.loc[i, "alert_sent"] != key:
                 start = pd.Timestamp(r.commence_utc).tz_convert(CT) if pd.notna(r.commence_utc) else None
                 alerts.append(f"ALERT: NHL goalie change hurts your {r.team} bet ({r.away} @ {r.home}"
                               f"{start.strftime(', %-I:%M %p CT') if start is not None else ''}). {who}. "

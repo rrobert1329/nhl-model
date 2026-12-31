@@ -1006,3 +1006,8 @@ Numbering note (2026-12-22): this rule was D49 on its branch; renamed D51 when m
   (4) *Morning card.* Settles, lists the bets already made next to the market now, and refreshes the goalies and the score model's chance, so the goalie alerts (D50) still compare with the morning's goalies as before.
   (5) *Odds credits* (500 free a month): morning 2, closing snapshots 6, each look 2, at most 4 looks a day. At worst 16 a day, usually about 12. `opener_books` (up to 4 a day, never read by anything) stops.
   (6) *Judging it.* The live test of idea 11 is unchanged and still decides. Its bets are counted by its own script, so a cash-out alert never removes one there. Paper only.
+
+- **D63. 2026-12-31, Ryne - A goalie alert needs a drop of 1 point or more.** Ryne picked "Alert at 1 point or more" over "Keep alerting on any drop". Changes D50 only: an alert is sent, and the bet
+  leaves the record (D52), when a goalie change lowers our side's win chance by at least 1 percentage point; before, any drop at all did it. Why: 3 of the 9 alerts so far were wobbles of 0.1 (PHI 12-29),
+  0.4 (NSH 12-28) and 0.7 (DAL 12-27) points; the other 6 were 2.4 to 4.6 points. Below the line the change still shows in the re-check file and the bet's `recheck_note`, and if the drop later reaches
+  1 point the alert goes out then. It applies from the next re-check; alerts already sent stay as they are, so those three bets stay off the record.

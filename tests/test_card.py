@@ -557,6 +557,17 @@ def test_alert_when_our_teams_starter_is_replaced_and_it_hurts(data, monkeypatch
     assert "ALERT:" not in rc2 and "changed" in rc2
 
 
+def test_a_drop_under_one_point_does_not_alert(data, monkeypatch, one_play):
+    # D63 (Ryne): small wobbles are not goalie news; the bet stays on the record until the drop reaches 1 point
+    base = one_play.p_watch if pd.notna(one_play.get("p_watch")) else one_play.p_model
+    log, rc = _recheck_with(data, monkeypatch, "TOR", base - 0.009)
+    assert "ALERT:" not in rc and "TOR goalie changed" in log.recheck_note.iloc[0]
+    assert not P.cashed_out(log).any()
+    # the same goalie, but the drop has grown: now it alerts
+    log, rc = _recheck_with(data, monkeypatch, "TOR", base - 0.011)
+    assert "ALERT:" in rc and P.cashed_out(log).all()
+
+
 def test_alerted_bet_is_left_out_of_the_record_but_stays_in_the_log(data, monkeypatch, one_play):
     # D52 (Ryne): an alert that suggests a cashout takes the bet off the record; the row stays for auditing
     _recheck_with(data, monkeypatch, "TOR", one_play.p_model - 0.10)
