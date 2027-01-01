@@ -1036,3 +1036,8 @@ Numbering note (2026-12-22): this rule was D49 on its branch; renamed D51 when m
   shown**. Entirely above 1 = **the model beats Pinnacle; no blend**.
   **Nothing changes from this study.** The card's live model since D61 is the opening-line formula, and a blend is Ryne's
   call. Report only: the same on Pinnacle's last price before the start.
+- **D64 amendment, 2027-01-01, after the first run showed only game counts (no bin, w or log-loss number was computed).**
+  First run: 154 model prices, 137 with an open and a result, 125 with a Pinnacle open: **no verdict** (fewer than 150).
+  As written, Dec 8-31 can never reach 150 games, so the end date is dropped: the study uses every game from Dec 8 that
+  has finished by the run (the routine asks for "games since Dec 8"). Everything else in D64 is unchanged. The next run
+  of the routine (Jan 15) applies it.

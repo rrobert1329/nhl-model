@@ -1,4 +1,4 @@
-"""Study D64: is the pure rating model or Pinnacle's no-vig price closer to real win rates (games Dec 8-31 2026), and
+"""Study D64: is the pure rating model or Pinnacle's no-vig price closer to real win rates (games from Dec 8 2026), and
 is blending the model toward the market warranted? Rebuilds the model's morning price (D49's code) and applies D64.
 Usage: python -m scripts.studies.pinnacle_test --out <folder>   (reads work/: team_games, goalie_games, goalie_log,
 odds_log, results; raw/results_history)
@@ -16,7 +16,7 @@ from scripts.studies.clv_diagnosis import logloss, market_open_close, rebuild_pr
 from scripts.studies.edge_shrink import slope_result
 from scripts.studies.history_run import load_sim
 
-FIRST, LAST, MIN_GAMES, BOOT, SEED = "2026-12-08", "2026-12-31", 150, 2_000, 64   # fixed in D64
+FIRST, MIN_GAMES, BOOT, SEED = "2026-12-08", 150, 2_000, 64   # fixed in D64 (amendment: no end date)
 BINS, LABELS = [0, 0.02, 0.04, 0.06, 1], ["0-2", "2-4", "4-6", "6+"]
 
 
@@ -64,7 +64,7 @@ def run(out: str) -> int:
     folder, W = results_dir(out), settings.WORK_DIR
     tg, gg, glog, odds = (pd.read_parquet(W / f"{f}.parquet") for f in ("team_games", "goalie_games", "goalie_log", "odds_log"))
     day = pd.to_datetime(glog.date).dt.date
-    glog = glog[(day >= pd.Timestamp(FIRST).date()) & (day <= pd.Timestamp(LAST).date())]
+    glog = glog[day >= pd.Timestamp(FIRST).date()]  # games not yet finished drop out at the results merge
     res = pd.read_parquet(settings.RAW_DIR / "results_history.parquet")
     new = pd.read_parquet(W / "results.parquet")
     res = pd.concat([res, new[~new.game_id.isin(res.game_id)]], ignore_index=True)
