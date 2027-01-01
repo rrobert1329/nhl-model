@@ -1011,3 +1011,28 @@ Numbering note (2026-12-22): this rule was D49 on its branch; renamed D51 when m
   leaves the record (D52), when a goalie change lowers our side's win chance by at least 1 percentage point; before, any drop at all did it. Why: 3 of the 9 alerts so far were wobbles of 0.1 (PHI 12-29),
   0.4 (NSH 12-28) and 0.7 (DAL 12-27) points; the other 6 were 2.4 to 4.6 points. Below the line the change still shows in the re-check file and the bet's `recheck_note`, and if the drop later reaches
   1 point the alert goes out then. It applies from the next re-check; alerts already sent stay as they are, so those three bets stay off the record.
+
+- **D64. 2027-01-01, Ryne's routine "Model vs Pinnacle test" - Is the model or Pinnacle closer to real win rates, and
+  should the model be blended toward the market? (rule written and committed before any number of this study was
+  computed).** Known before writing: D49 (Dec 8-17), D56 (w = 0.164 against the opener on 4,510 games) and the Dec 28
+  calibration check (slope 0.71, overconfident). No comparison with Pinnacle on Dec 18-31 has been run.
+  **Data.** Every regular-season game Dec 8-31 2026 with a logged goalie projection (goalie_log), a final result and a
+  Pinnacle price. Model = the pure rating model (D43: the card's price until Dec 28, and the ratings under every later
+  model), rebuilt as in D49 (`rebuild_prices`, logged starters, only data dated before the game day), with the card's
+  shrink (`p_late`). Pinnacle = Pinnacle's power no-vig home chance at the first snapshot on or after 10:00 UTC of the
+  game's Central day (D49's open). A game whose snapshot has no Pinnacle price is dropped, not filled from other books.
+  Winner = final result including overtime and shootouts, from work/results.parquet and raw/results_history.parquet
+  (team_games goals miss the shootout goal).
+  **Enough games:** 150 or more. Fewer = no verdict; the counts are reported and the next run tries again.
+  **Bins (report only).** For each game take the side the model rates higher than Pinnacle; gap = model minus Pinnacle on
+  that side. Bins 0-2, 2-4, 4-6 and 6+ points: games, mean model chance, mean Pinnacle chance, real win rate, and which
+  mean is closer to the real rate.
+  **Decision measure.** w = coefficient on logit(model) - logit(Pinnacle) in a logistic regression of the home win, with
+  logit(Pinnacle) as a fixed offset and an intercept (as D56's w_result): the share of the model's disagreement with
+  Pinnacle that the results back. 95% range by bootstrap over game days (2,000 draws, seed 64). Also reported: log loss
+  of each, and the paired difference with its bootstrap range.
+  **Verdict.** w's range entirely below 1 = **blending toward the market is warranted**; the weight to give the model is
+  w, clamped to 0-1 (0 if the range is entirely below 0: the model adds nothing to Pinnacle). Range covering 1 = **not
+  shown**. Entirely above 1 = **the model beats Pinnacle; no blend**.
+  **Nothing changes from this study.** The card's live model since D61 is the opening-line formula, and a blend is Ryne's
+  call. Report only: the same on Pinnacle's last price before the start.
